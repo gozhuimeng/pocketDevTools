@@ -65,6 +65,7 @@ export class Panel {
   private badgeVerified: HTMLElement;
   private badgeShadow: HTMLElement;
   private handleEl: HTMLDivElement;
+  private scrollEl: HTMLDivElement;
   private dockBtn: HTMLButtonElement;
   private expandBtn: HTMLButtonElement;
   private closeBtn: HTMLButtonElement;
@@ -115,6 +116,12 @@ export class Panel {
     this.handleEl.appendChild(h('div', 'pt-grabber'));
     this.el.appendChild(this.handleEl);
 
+    // All panel content lives in an inner scroll container: when the panel is
+    // pulled shorter than its natural height, everything can still be reached
+    // without clipping while the resize handle stays pinned to the edge.
+    this.scrollEl = h('div', 'pt-panel-scroll');
+    this.el.appendChild(this.scrollEl);
+
     // --- header ---
     const head = h('div', 'pt-panel-head');
     const titleRow = h('div', 'pt-title-row');
@@ -163,10 +170,10 @@ export class Panel {
     crumbsRow.appendChild(this.parentBtn);
     crumbsRow.appendChild(this.childBtn);
     head.appendChild(crumbsRow);
-    this.el.appendChild(head);
+    this.scrollEl.appendChild(head);
 
     this.noticeEl = h('div', 'pt-notice');
-    this.el.appendChild(this.noticeEl);
+    this.scrollEl.appendChild(this.noticeEl);
 
     // --- tabs ---
     const tabs = h('div', 'pt-tabs');
@@ -182,7 +189,7 @@ export class Panel {
     tabs.appendChild(this.textTab);
     tabs.appendChild(this.jsonTab);
     tabs.appendChild(this.settingsBtn);
-    this.el.appendChild(tabs);
+    this.scrollEl.appendChild(tabs);
 
     // --- preview (quick copy rows, or full text / JSON) ---
     this.previewEl = h('div', 'pt-preview is-quick');
@@ -190,15 +197,15 @@ export class Panel {
     this.preEl = h('pre', 'pt-pre');
     this.previewEl.appendChild(this.quickEl);
     this.previewEl.appendChild(this.preEl);
-    this.el.appendChild(this.previewEl);
+    this.scrollEl.appendChild(this.previewEl);
 
     // --- settings ---
     this.settingsEl = h('div', 'pt-settings');
-    this.el.appendChild(this.settingsEl);
+    this.scrollEl.appendChild(this.settingsEl);
 
     // --- child chooser (shown when the element has multiple children) ---
     this.childrenBar = h('div', 'pt-children-bar');
-    this.el.appendChild(this.childrenBar);
+    this.scrollEl.appendChild(this.childrenBar);
 
     // --- actions ---
     const actions = h('div', 'pt-actions');
@@ -211,7 +218,7 @@ export class Panel {
     actions.appendChild(this.copyBtn);
     actions.appendChild(this.reselectBtn);
     actions.appendChild(this.locateBtn);
-    this.el.appendChild(actions);
+    this.scrollEl.appendChild(actions);
 
     deps.root.appendChild(this.el);
 
@@ -355,9 +362,9 @@ export class Panel {
   }
 
   private minPanelPx(): number {
-    // Enough room for the handle, header, tabs, a slice of preview and the
-    // action bar; otherwise the handle would be clipped and impossible to grab.
-    return Math.min(340, Math.round(this.viewportHeight() * 0.85));
+    // Half of the previous 340px floor. Below the content's natural height the
+    // panel scrolls internally, so every control stays reachable.
+    return Math.min(170, Math.round(this.viewportHeight() * 0.425));
   }
 
   private maxPanelPx(): number {

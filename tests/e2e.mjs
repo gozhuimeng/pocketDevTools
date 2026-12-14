@@ -11,7 +11,7 @@ const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const fixturesDir = path.join(rootDir, 'tests/fixtures');
 const scriptSource = fs.readFileSync(path.join(rootDir, 'dist/pocket-devtools.user.js'), 'utf8');
 const VIEW = { width: 390, height: 844 };
-const MIN_PANEL = Math.min(340, Math.round(VIEW.height * 0.85));
+const MIN_PANEL = Math.min(170, Math.round(VIEW.height * 0.425));
 
 // ---------------------------------------------------------------------------
 // Fixture server
@@ -535,15 +535,20 @@ async function basicFlow() {
     assert.equal(await panel.evaluate((el) => el.classList.contains('is-open')), true);
     let stored = JSON.parse(await page.evaluate(() => window.__gmStore['pocket-devtools:settings']));
     assert.ok(Math.abs(stored.panelRatio - validHeight / vh) < 0.01, `saved ratio ${stored.panelRatio}`);
-    const previewBox = await page.locator('.pt-preview').boundingBox();
-    assert.ok(previewBox.height >= 40, `preview still visible at min height: ${previewBox.height}`);
+    // At the small minimum the panel content scrolls inside the panel while
+    // the handle stays pinned to the edge.
+    const scrollMetrics = await page.locator('.pt-panel-scroll').evaluate((el) => ({ sh: el.scrollHeight, ch: el.clientHeight }));
+    assert.ok(scrollMetrics.sh > scrollMetrics.ch, `panel content scrolls at small heights: ${JSON.stringify(scrollMetrics)}`);
+    await page.locator('.pt-panel-scroll').evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    const actionsBox = await page.locator('.pt-actions').boundingBox();
+    assert.ok(actionsBox.y >= 0 && actionsBox.y + actionsBox.height <= VIEW.height + 1, `action bar reachable by scrolling: ${JSON.stringify(actionsBox)}`);
 
     // Below the minimum there is no snap-back: the handle turns red and
     // releasing closes the panel immediately.
     hb = await handle.boundingBox();
     await page.mouse.move(cx, hb.y + hb.height / 2);
     await page.mouse.down();
-    await page.mouse.move(cx, hb.y + hb.height / 2 + (validHeight - 250), { steps: 8 });
+    await page.mouse.move(cx, hb.y + hb.height / 2 + (validHeight - 80), { steps: 8 });
     assert.equal(
       await handle.evaluate((el) => el.classList.contains('is-dismissing')),
       true,

@@ -236,6 +236,16 @@ export const UI_CSS = `
 .pt-ui .pt-panel.is-docked-top .pt-panel-head {
   padding-top: 8px;
 }
+.pt-ui .pt-panel-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
 .pt-ui .pt-panel-head {
   flex: none;
   padding: 0 12px 0;
@@ -246,7 +256,7 @@ export const UI_CSS = `
   align-items: center;
   justify-content: center;
   height: 26px;
-  margin: 0 -12px;
+  margin: 0;
   padding: 0 12px;
   touch-action: none;
   cursor: ns-resize;
