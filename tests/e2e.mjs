@@ -1,0 +1,743 @@
+// End-to-end tests: run the built userscript in headless Chromium with GM shims.
+// Usage: npm run build && node tests/e2e.mjs
+import { chromium } from 'playwright';
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const fixturesDir = path.join(rootDir, 'tests/fixtures');
+const scriptSource = fs.readFileSync(path.join(rootDir, 'dist/pocket-devtools.user.js'), 'utf8');
+const VIEW = { width: 390, height: 844 };
+
+// ---------------------------------------------------------------------------
+// Fixture server
+// ---------------------------------------------------------------------------
+const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css' };
+const server = http.createServer((req, res) => {
+  const url = new URL(req.url, 'http://127.0.0.1');
+  let file = url.pathname === '/' ? '/basic.html' : url.pathname;
+  const full = path.join(fixturesDir, path.normalize(file).replace(/^([/\\])+/, ''));
+  if (!full.startsWith(fixturesDir) || !fs.existsSync(full)) {
+    res.writeHead(404);
+    res.end('not found');
+    return;
+  }
+  res.writeHead(200, { 'Content-Type': mime[path.extname(full)] || 'application/octet-stream' });
+  res.end(fs.readFileSync(full));
+});
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+const base = `http://127.0.0.1:${server.address().port}`;
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+const gmShim = () => {
+  window.__gmStore = {};
+  window.__gmClipboard = '';
+  window.__gmMenu = [];
+  window.GM_getValue = (k, d) =>
+    Object.prototype.hasOwnProperty.call(window.__gmStore, k) ? window.__gmStore[k] : d;
+  window.GM_setValue = (k, v) => {
+    window.__gmStore[k] = v;
+  };
+  window.GM_setClipboard = (t) => {
+    window.__gmClipboard = t;
+  };
+  window.GM_addStyle = (css) => {
+    const s = document.createElement('style');
+    s.textContent = css;
+    (document.head || document.documentElement).appendChild(s);
+    return s;
+  };
+  window.GM_registerMenuCommand = (name, fn) => {
+    window.__gmMenu.push({ name, fn });
+    return name;
+  };
+};
+
+/** GM shim for the light-DOM fallback test: GM_addStyle bypasses page CSP via adoptedStyleSheets. */
+const gmShimNoConstructable = () => {
+  const OrigSheet = window.CSSStyleSheet;
+  const origReplace = OrigSheet.prototype.replaceSync;
+  delete OrigSheet.prototype.replaceSync;
+  window.__gmStore = {};
+  window.__gmClipboard = '';
+  window.__gmMenu = [];
+  window.GM_getValue = (k, d) =>
+    Object.prototype.hasOwnProperty.call(window.__gmStore, k) ? window.__gmStore[k] : d;
+  window.GM_setValue = (k, v) => {
+    window.__gmStore[k] = v;
+  };
+  window.GM_setClipboard = (t) => {
+    window.__gmClipboard = t;
+  };
+  window.GM_addStyle = (css) => {
+    const sheet = new OrigSheet();
+    origReplace.call(sheet, css);
+    document.adoptedStyleSheets = document.adoptedStyleSheets.concat([sheet]);
+    return sheet;
+  };
+  window.GM_registerMenuCommand = (name, fn) => {
+    window.__gmMenu.push({ name, fn });
+    return name;
+  };
+};
+
+let browser;
+const results = [];
+
+async function newPage(options = {}) {
+  const context = await browser.newContext({
+    viewport: VIEW,
+    hasTouch: options.touch === true,
+    isMobile: options.touch === true,
+    deviceScaleFactor: options.touch ? 2 : 1,
+  });
+  await context.addInitScript(options.gmShim || gmShim);
+  const page = await context.newPage();
+  page.setDefaultTimeout(5000);
+  page.on('pageerror', (err) => {
+    page.__errors = page.__errors || [];
+    page.__errors.push(String(err));
+  });
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') {
+      page.__consoleErrors = page.__consoleErrors || [];
+      page.__consoleErrors.push(msg.text());
+    }
+  });
+  return { context, page };
+}
+
+async function inject(page) {
+  await page.evaluate(() => document.documentElement.setAttribute('data-pt-open', '1'));
+  try {
+    await page.addScriptTag({ content: scriptSource });
+  } catch (err) {
+    // In the light-DOM fallback test the script probes a <style> tag first,
+    // which the page CSP blocks; Playwright surfaces that violation as an
+    // evaluation error even though the script itself completed.
+    if (!String(err).includes('Content Security Policy')) throw err;
+  }
+  await page.locator('.pt-fab').waitFor({ state: 'visible', timeout: 4000 });
+}
+
+async function centerOf(locator) {
+  const box = await locator.boundingBox();
+  assert.ok(box, 'element has a bounding box');
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+async function pageCenter(page, selector) {
+  const box = await page.locator(selector).boundingBox();
+  assert.ok(box, `page element ${selector} has a bounding box`);
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+async function tapFab(page) {
+  await page.locator('.pt-fab').click();
+  await page.locator('.pt-overlay.is-active').waitFor({ state: 'visible', timeout: 2000 });
+}
+
+async function pickSelector(page, selector) {
+  await tapFab(page);
+  const { x, y } = await pageCenter(page, selector);
+  await page.mouse.click(x, y);
+  await page.locator('.pt-panel.is-open').waitFor({ state: 'visible', timeout: 2000 });
+}
+
+async function preText(page) {
+  return (await page.locator('.pt-pre').textContent()) || '';
+}
+
+async function preJson(page) {
+  return JSON.parse(await preText(page));
+}
+
+async function switchTo(page, tab) {
+  await page.locator('.pt-tab').filter({ hasText: tab }).first().click();
+}
+
+async function openSettings(page) {
+  const panel = page.locator('.pt-panel');
+  if ((await panel.getAttribute('class')).includes('is-settings')) return;
+  await page.locator('.pt-tab-settings').click();
+  await page.locator('.pt-settings').waitFor({ state: 'visible', timeout: 2000 });
+}
+
+async function settingRow(page, title) {
+  return page.locator('.pt-set-row').filter({ has: page.locator('.pt-set-title', { hasText: title }) });
+}
+
+async function closePanel(page) {
+  await page.locator('.pt-icon-btn[aria-label="关闭面板"]').click();
+  await page.locator('.pt-panel.is-open').waitFor({ state: 'hidden', timeout: 2000 });
+}
+
+async function test(name, fn) {
+  const started = Date.now();
+  try {
+    await fn();
+    results.push({ name, ok: true });
+    console.log(`  ok   ${name} (${Date.now() - started}ms)`);
+  } catch (err) {
+    results.push({ name, ok: false, err });
+    console.log(`  FAIL ${name}\n       ${String(err && err.message ? err.message : err).split('\n').join('\n       ')}`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+async function basicFlow() {
+  const { context, page } = await newPage();
+  await page.goto(`${base}/basic.html`);
+  await inject(page);
+
+  await test('fab is visible at right edge and overlay opens on click', async () => {
+    const fab = page.locator('.pt-fab');
+    assert.equal(await fab.isVisible(), true);
+    const box = await fab.boundingBox();
+    assert.ok(box.x > VIEW.width - 70, `fab x=${box.x}`);
+    assert.equal(Math.round(box.width), 46);
+    await fab.click();
+    await page.locator('.pt-overlay.is-active').waitFor({ state: 'visible' });
+    assert.equal(await fab.isVisible(), false);
+    const hint = await page.locator('.pt-hint-text').textContent();
+    assert.ok(hint.includes('滚动'), `hint=${hint}`);
+  });
+
+  await test('picking a button highlights it and does not trigger the page', async () => {
+    const { x, y } = await pageCenter(page, '#submit-btn');
+    await page.mouse.click(x, y);
+    await page.locator('.pt-panel.is-open').waitFor({ state: 'visible' });
+    assert.equal(await page.evaluate(() => window.__submitClicked || 0), 0);
+    assert.equal(await page.evaluate(() => window.__pageClicks.length), 0);
+    assert.equal(await page.locator('.pt-overlay.is-active').count(), 0);
+    assert.equal((await page.locator('.pt-tag').textContent()).trim(), '<button>');
+    assert.equal((await page.locator('.pt-badge').first().textContent()).trim(), '唯一');
+    // highlight is positioned over the element
+    const hl = await page.locator('.pt-hl').boundingBox();
+    const rect = await page.evaluate(() => {
+      const r = document.getElementById('submit-btn').getBoundingClientRect();
+      return { x: r.x, y: r.y, width: r.width, height: r.height };
+    });
+    const outline = await page.locator('.pt-hl-outline').boundingBox();
+    assert.ok(Math.abs(outline.x - rect.x) < 2 && Math.abs(outline.width - rect.width) < 2, 'outline matches element rect');
+    assert.ok(Math.abs(hl.x) < 1 && Math.abs(hl.y) < 1, 'highlight layer covers viewport');
+  });
+
+  await test('text output contains selector, box model and compact styles', async () => {
+    const text = await preText(page);
+    console.log('----- text preview -----\n' + text + '\n------------------------');
+    assert.ok(text.includes('tag: button'));
+    assert.ok(text.includes('selector: #submit-btn  (unique)'), 'selector line');
+    assert.ok(text.includes('text: "提交订单"'));
+    assert.ok(text.includes('margin: 4px 8px'), 'margin shorthand');
+    assert.ok(text.includes('padding: 8px 16px'), 'padding shorthand');
+    assert.ok(text.includes('border: 0'), 'border');
+    assert.ok(text.includes('color=#ffffff'));
+    assert.ok(text.includes('backgroundColor=#1677ff'));
+    assert.ok(text.includes('display=inline-flex'));
+    assert.ok(text.includes('borderRadius=8px'));
+    assert.ok(text.includes('fontSize=16px'));
+    assert.ok(text.includes('fontWeight=600'));
+    assert.ok(text.includes('lineHeight=24px'));
+    assert.ok(text.includes('textAlign=center'));
+    assert.ok(!text.includes('opacity=1'), 'compact mode omits opacity default');
+    assert.ok(text.includes('html: <button id="submit-btn"'), 'html snippet present');
+  });
+
+  await test('JSON tab shows verified snapshot and copies via GM_setClipboard', async () => {
+    await switchTo(page, 'JSON');
+    const snap = await preJson(page);
+    assert.equal(snap.element.tag, 'button');
+    assert.equal(snap.element.selector, '#submit-btn');
+    assert.equal(snap.element.selectorType, 'id');
+    assert.equal(snap.element.selectorVerified, true);
+    assert.equal(snap.element.inShadowRoot, false);
+    assert.equal(snap.element.text, '提交订单');
+    assert.equal(snap.element.childCount, 0);
+    assert.deepEqual(snap.element.box.margin, { top: 4, right: 8, bottom: 4, left: 8 });
+    assert.deepEqual(snap.element.box.padding, { top: 8, right: 16, bottom: 8, left: 16 });
+    assert.deepEqual(snap.element.box.border, { top: 0, right: 0, bottom: 0, left: 0 });
+    assert.equal(snap.element.styles.backgroundColor, '#1677ff');
+    assert.equal(snap.element.styles.color, '#ffffff');
+    assert.equal(snap.element.styles.display, 'inline-flex');
+    assert.equal(snap.url, `${base}/basic.html`);
+    assert.equal(snap.viewport.width, VIEW.width);
+    assert.equal(snap.viewport.height, VIEW.height);
+    assert.ok(typeof snap.element.rect.width === 'number' && snap.element.rect.width > 0);
+    assert.ok(snap.element.html.startsWith('<button id="submit-btn"'));
+
+    const primary = page.locator('.pt-actions .pt-btn--primary');
+    assert.equal((await primary.textContent()).trim(), '复制 JSON');
+    await primary.click();
+    assert.equal(await page.evaluate(() => window.__gmClipboard), await preText(page));
+    await page.locator('.pt-toast.is-visible').waitFor({ state: 'visible' });
+
+    await page.locator('.pt-selector-row .pt-mini-btn').click();
+    assert.equal(await page.evaluate(() => window.__gmClipboard), '#submit-btn');
+  });
+
+  await test('breadcrumb selects ancestors and updates the panel', async () => {
+    await page.locator('.pt-crumb').filter({ hasText: 'div#card' }).click();
+    assert.equal((await page.locator('.pt-tag').textContent()).trim(), '<div>');
+    const snap = await preJson(page);
+    assert.equal(snap.element.selector, '#card');
+    assert.equal(snap.element.selectorType, 'id');
+    assert.equal(snap.element.childCount, 7);
+    const current = await page.locator('.pt-crumb.is-current').textContent();
+    assert.ok(current.includes('div#card'));
+  });
+
+  await test('panel close restores the floating button', async () => {
+    await closePanel(page);
+    await page.locator('.pt-fab.is-visible').waitFor({ state: 'visible' });
+  });
+
+  await test('selector generation: data-testid, dynamic classes, escaped Tailwind class', async () => {
+    // data-testid
+    await pickSelector(page, '[data-testid="cancel-btn"]');
+    await switchTo(page, 'JSON');
+    let snap = await preJson(page);
+    assert.equal(snap.element.selector, '[data-testid="cancel-btn"]');
+    assert.equal(snap.element.selectorType, 'attribute');
+    assert.equal(snap.element.selectorVerified, true);
+    await closePanel(page);
+
+    // dynamic css-modules classes -> structural path anchored at #card
+    const dyn = page.locator('#card button').filter({ hasText: '动态类名' });
+    const dynBox = await dyn.boundingBox();
+    await tapFab(page);
+    await page.mouse.click(dynBox.x + dynBox.width / 2, dynBox.y + dynBox.height / 2);
+    await page.locator('.pt-panel.is-open').waitFor({ state: 'visible' });
+    await switchTo(page, 'JSON');
+    snap = await preJson(page);
+    assert.equal(snap.element.selector, '#card > button:nth-of-type(3)');
+    assert.equal(snap.element.selectorType, 'path');
+    assert.equal(snap.element.selectorVerified, true);
+    await closePanel(page);
+
+    // Tailwind-style class with a slash must be escaped and still verified
+    const linkPoint = await page.evaluate(() => {
+      const rects = document.querySelector('a.w-1\\/2').getClientRects();
+      const r = rects[rects.length - 1];
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    });
+    await tapFab(page);
+    await page.mouse.click(linkPoint.x, linkPoint.y);
+    await page.locator('.pt-panel.is-open').waitFor({ state: 'visible' });
+    await switchTo(page, 'JSON');
+    snap = await preJson(page);
+    assert.equal(snap.element.selector, 'a.w-1\\/2');
+    assert.equal(snap.element.selectorType, 'class');
+    assert.equal(snap.element.selectorVerified, true);
+    await closePanel(page);
+  });
+
+  await test('box model values and colours are extracted correctly', async () => {
+    await pickSelector(page, '#box-demo');
+    await switchTo(page, 'JSON');
+    const snap = await preJson(page);
+    assert.deepEqual(snap.element.box.margin, { top: 12, right: 20, bottom: 8, left: 4 });
+    assert.deepEqual(snap.element.box.padding, { top: 10, right: 14, bottom: 6, left: 18 });
+    assert.deepEqual(snap.element.box.border, { top: 3, right: 3, bottom: 3, left: 3 });
+    assert.equal(snap.element.styles.backgroundColor, '#fef3c7');
+    assert.equal(snap.element.styles.borderColor, '#f59e0b');
+    assert.equal(snap.element.styles.borderStyle, 'solid');
+    assert.equal(snap.element.styles.margin, undefined);
+    assert.equal(snap.element.styles.borderTopWidth, undefined);
+    await closePanel(page);
+  });
+
+  await test('settings: full detail, HTML toggle, URL strip toggle', async () => {
+    await page.goto(`${base}/basic.html?token=secret123#section`);
+    await inject(page);
+    await pickSelector(page, '#submit-btn');
+    await switchTo(page, 'JSON');
+    let snap = await preJson(page);
+    assert.equal(snap.url, `${base}/basic.html`, 'query/hash stripped by default');
+
+    await openSettings(page);
+    // URL strip off
+    const urlRow = await settingRow(page, 'URL 去掉参数');
+    await urlRow.locator('.pt-switch').click();
+    await switchTo(page, 'JSON');
+    snap = await preJson(page);
+    assert.equal(snap.url, `${base}/basic.html?token=secret123#section`, 'full URL when strip is off');
+
+    // detail: full
+    await openSettings(page);
+    const detailRow = await settingRow(page, '输出档位');
+    await detailRow.locator('.pt-seg button', { hasText: '完整' }).click();
+    await switchTo(page, '文本');
+    let text = await preText(page);
+    assert.ok(text.includes('opacity=1'), 'full mode includes opacity default');
+    assert.ok(text.includes('zIndex=auto'), 'full mode includes z-index default');
+    assert.ok(text.includes('overflowX=visible'));
+
+    // back to compact
+    await openSettings(page);
+    await (await settingRow(page, '输出档位')).locator('.pt-seg button', { hasText: '简洁' }).click();
+    await switchTo(page, '文本');
+    text = await preText(page);
+    assert.ok(!text.includes('opacity=1'));
+
+    // HTML snippet off
+    await openSettings(page);
+    await (await settingRow(page, 'HTML 片段')).locator('.pt-switch').click();
+    await switchTo(page, 'JSON');
+    snap = await preJson(page);
+    assert.equal(snap.element.html, '');
+    await switchTo(page, '文本');
+    text = await preText(page);
+    assert.ok(!text.includes('\nhtml:'), 'html line hidden');
+
+    // persisted in GM store
+    const stored = JSON.parse(await page.evaluate(() => window.__gmStore['pocket-devtools:settings']));
+    assert.equal(stored.includeHtml, false);
+    assert.equal(stored.stripUrlQuery, false);
+    assert.equal(stored.detail, 'compact');
+  });
+
+  await test('removed element shows a notice instead of crashing', async () => {
+    await switchTo(page, 'JSON');
+    await page.evaluate(() => document.getElementById('submit-btn').remove());
+    await page.locator('.pt-notice.is-visible').waitFor({ state: 'visible', timeout: 2000 });
+    const notice = await page.locator('.pt-notice').textContent();
+    assert.ok(notice.includes('元素已不在页面中'), `notice=${notice}`);
+    const hlVisible = await page.locator('.pt-hl.is-visible').count();
+    assert.equal(hlVisible, 0);
+  });
+
+  await test('site disable removes UI and script menu re-enables it', async () => {
+    await closePanel(page);
+    await tapFab(page);
+    const { x, y } = await pageCenter(page, '#card');
+    await page.mouse.click(x, y);
+    await page.locator('.pt-panel.is-open').waitFor({ state: 'visible' });
+    await openSettings(page);
+    await page.locator('.pt-set-action-btn--danger').click();
+    await page.locator('.pt-fab').waitFor({ state: 'detached', timeout: 3000 });
+    assert.equal(await page.locator('.pt-panel').count(), 0);
+    assert.equal(await page.locator('[data-pt-host]').count(), 0);
+
+    // menu command 1 re-enables the site and enters pick mode
+    await page.evaluate(() => window.__gmMenu[0].fn());
+    await page.locator('.pt-overlay.is-active').waitFor({ state: 'visible', timeout: 3000 });
+    const stored = JSON.parse(await page.evaluate(() => window.__gmStore['pocket-devtools:settings']));
+    assert.deepEqual(stored.disabledSites, []);
+    // exit pick mode so the floating button comes back
+    await page.locator('.pt-hint-exit').click();
+    await page.locator('.pt-fab.is-visible').waitFor({ state: 'visible', timeout: 3000 });
+  });
+
+  await test('script menu toggles the floating button and state persists', async () => {
+    assert.equal(await page.evaluate(() => window.__gmMenu.length), 2);
+    await page.evaluate(() => window.__gmMenu[1].fn());
+    await page.locator('.pt-fab').waitFor({ state: 'hidden' });
+    let stored = JSON.parse(await page.evaluate(() => window.__gmStore['pocket-devtools:settings']));
+    assert.equal(stored.fabVisible, false);
+    await page.evaluate(() => window.__gmMenu[1].fn());
+    await page.locator('.pt-fab.is-visible').waitFor({ state: 'visible' });
+    stored = JSON.parse(await page.evaluate(() => window.__gmStore['pocket-devtools:settings']));
+    assert.equal(stored.fabVisible, true);
+  });
+
+  await test('floating button can be dragged to the left edge and position is saved', async () => {
+    const fab = page.locator('.pt-fab');
+    const box = await fab.boundingBox();
+    const sx = box.x + box.width / 2;
+    const sy = box.y + box.height / 2;
+    await page.mouse.move(sx, sy);
+    await page.mouse.down();
+    await page.mouse.move(sx - 80, sy - 40, { steps: 4 });
+    await page.mouse.move(40, 420, { steps: 6 });
+    await page.mouse.up();
+    await page.waitForTimeout(260);
+    const after = await fab.boundingBox();
+    assert.ok(after.x < 20, `fab snapped left, x=${after.x}`);
+    const stored = JSON.parse(await page.evaluate(() => window.__gmStore['pocket-devtools:settings']));
+    assert.equal(stored.fab.side, 'left');
+    assert.ok(Math.abs(stored.fab.yRatio - (after.y + 23) / VIEW.height) < 0.03);
+  });
+
+  await test('page had no runtime errors', async () => {
+    assert.deepEqual(page.__errors || [], []);
+  });
+
+  await context.close();
+}
+
+async function touchFlow() {
+  const { context, page } = await newPage({ touch: true });
+  await page.goto(`${base}/basic.html`);
+  await inject(page);
+  const client = await context.newCDPSession(page);
+
+  async function touchDrag(x0, y0, x1, y1, steps = 8) {
+    await client.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: x0, y: y0, id: 1 }],
+    });
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      await client.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: x0 + (x1 - x0) * t, y: y0 + (y1 - y0) * t, id: 1 }],
+      });
+      await page.waitForTimeout(12);
+    }
+    // small pause before lifting so no momentum is applied
+    await page.waitForTimeout(120);
+    await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForTimeout(120);
+  }
+
+  await test('touch: tap FAB, drag scrolls the page, tap picks without page clicks', async () => {
+    const fabBox = await page.locator('.pt-fab').boundingBox();
+    await page.touchscreen.tap(fabBox.x + 23, fabBox.y + 23);
+    await page.locator('.pt-overlay.is-active').waitFor({ state: 'visible' });
+
+    const before = await page.evaluate(() => window.scrollY);
+    await touchDrag(200, 560, 200, 380);
+    const after = await page.evaluate(() => window.scrollY);
+    assert.ok(after - before > 100, `scroll moved: ${before} -> ${after}`);
+    assert.equal(await page.locator('.pt-panel.is-open').count(), 0, 'drag must not pick');
+    assert.equal(await page.evaluate(() => window.__pageClicks.length), 0, 'no page clicks during drag');
+    await page.locator('.pt-overlay.is-active').waitFor({ state: 'visible' });
+
+    // tap the inner scroll-box title (now visible in the scrolled viewport)
+    const target = await pageCenter(page, '#scroll-card h2');
+    await page.touchscreen.tap(target.x, target.y);
+    await page.locator('.pt-panel.is-open').waitFor({ state: 'visible' });
+    assert.equal(await page.evaluate(() => window.__pageClicks.length), 0);
+    await page.locator('.pt-tab').filter({ hasText: 'JSON' }).click();
+    let snap = await preJson(page);
+    assert.equal(snap.element.tag, 'h2');
+    assert.equal(snap.element.selector, '#scroll-card > h2');
+    await page.locator('.pt-icon-btn[aria-label="关闭面板"]').click();
+  });
+
+  await test('touch: dragging inside an inner scroll container scrolls it first', async () => {
+    const fabBox = await page.locator('.pt-fab').boundingBox();
+    await page.touchscreen.tap(fabBox.x + 23, fabBox.y + 23);
+    await page.locator('.pt-overlay.is-active').waitFor({ state: 'visible' });
+    const box = await page.locator('#scroll-box').boundingBox();
+    // make sure the box is inside the viewport
+    await page.evaluate(() => document.getElementById('scroll-box').scrollIntoView({ block: 'center' }));
+    await page.waitForTimeout(100);
+    const b2 = await page.locator('#scroll-box').boundingBox();
+    const pageBefore = await page.evaluate(() => window.scrollY);
+    const innerBefore = await page.evaluate(() => document.getElementById('scroll-box').scrollTop);
+    await touchDrag(200, b2.y + b2.height - 20, 200, b2.y + 20);
+    const innerAfter = await page.evaluate(() => document.getElementById('scroll-box').scrollTop);
+    const pageAfter = await page.evaluate(() => window.scrollY);
+    assert.ok(innerAfter - innerBefore > 40, `inner scrolled: ${innerBefore} -> ${innerAfter}`);
+    assert.ok(Math.abs(pageAfter - pageBefore) <= 2, `page stayed put: ${pageBefore} -> ${pageAfter}`);
+
+    // bring the last item into view inside the container, then tap it
+    await page.evaluate(() => {
+      const box = document.getElementById('scroll-box');
+      box.scrollTop = box.scrollHeight;
+    });
+    await page.waitForTimeout(80);
+    const last = await pageCenter(page, '#inner-last');
+    await page.touchscreen.tap(last.x, last.y);
+    await page.locator('.pt-panel.is-open').waitFor({ state: 'visible' });
+    await page.locator('.pt-tab').filter({ hasText: 'JSON' }).click();
+    const snap = await preJson(page);
+    assert.equal(snap.element.selector, '#inner-last');
+    void box;
+  });
+
+  await test('touch: picker can select an element far below after programmatic scroll', async () => {
+    await page.locator('.pt-btn--spaced', { hasText: '重选' }).click();
+    await page.locator('.pt-overlay.is-active').waitFor({ state: 'visible' });
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await page.waitForTimeout(120);
+    const target = await pageCenter(page, '#far-btn');
+    await page.touchscreen.tap(target.x, target.y);
+    await page.locator('.pt-panel.is-open').waitFor({ state: 'visible' });
+    await page.locator('.pt-tab').filter({ hasText: 'JSON' }).click();
+    const snap = await preJson(page);
+    assert.equal(snap.element.selector, '#far-btn');
+    assert.ok(snap.viewport.scrollY > 300, `scrollY=${snap.viewport.scrollY}`);
+  });
+
+  await test('touch: exit button in hint bar leaves pick mode', async () => {
+    await page.locator('.pt-btn--spaced', { hasText: '重选' }).click();
+    await page.locator('.pt-overlay.is-active').waitFor({ state: 'visible' });
+    const exitBox = await page.locator('.pt-hint-exit').boundingBox();
+    await page.touchscreen.tap(exitBox.x + exitBox.width / 2, exitBox.y + exitBox.height / 2);
+    await page.locator('.pt-overlay.is-active').waitFor({ state: 'detached', timeout: 2000 }).catch(() => {});
+    assert.equal(await page.locator('.pt-overlay.is-active').count(), 0);
+    await page.locator('.pt-fab.is-visible').waitFor({ state: 'visible' });
+  });
+
+  await test('touch: no runtime errors', async () => {
+    assert.deepEqual(page.__errors || [], []);
+  });
+
+  await context.close();
+}
+
+async function shadowFlow() {
+  const { context, page } = await newPage();
+  await page.goto(`${base}/shadow.html`);
+  await inject(page);
+
+  await test('open shadow root: inner element is picked with >>> selector', async () => {
+    const rect = await page.evaluate(() => {
+      const host = document.querySelector('#open-host');
+      const btn = host.shadowRoot.querySelector('[data-testid="inner-btn"]');
+      const r = btn.getBoundingClientRect();
+      return { x: r.x, y: r.y, width: r.width, height: r.height };
+    });
+    await tapFab(page);
+    await page.mouse.click(rect.x + rect.width / 2, rect.y + rect.height / 2);
+    await page.locator('.pt-panel.is-open').waitFor({ state: 'visible' });
+    assert.ok((await page.locator('.pt-badge--shadow').isVisible()), 'shadow badge visible');
+    await switchTo(page, 'JSON');
+    const snap = await preJson(page);
+    assert.equal(snap.element.inShadowRoot, true);
+    assert.equal(snap.element.selectorType, 'shadow');
+    assert.equal(snap.element.selectorVerified, true);
+    assert.equal(snap.element.selector, '#open-host >>> [data-testid="inner-btn"]');
+    assert.equal(snap.element.styles.backgroundColor, '#7c3aed');
+    assert.deepEqual(snap.element.box.padding, { top: 8, right: 14, bottom: 8, left: 14 });
+    assert.equal(snap.element.text, '影子按钮');
+    console.log('shadow selector:', snap.element.selector);
+  });
+
+  await test('shadow breadcrumb includes host and inner ancestors', async () => {
+    const labels = await page.locator('.pt-crumb').allTextContents();
+    console.log('shadow crumbs:', labels.join(' › '));
+    assert.ok(labels.some((l) => l.includes('div#open-host')));
+    assert.ok(labels.some((l) => l.includes('div.wrap')));
+    const wrapCrumb = page.locator('.pt-crumb').filter({ hasText: 'div.wrap' });
+    await wrapCrumb.click();
+    const snap = await preJson(page);
+    assert.equal(snap.element.selector, '#open-host >>> div.wrap');
+    assert.equal((await page.locator('.pt-tag').textContent()).trim(), '<div>');
+  });
+
+  await test('shadow: scrolling an inner container inside shadow DOM works', async () => {
+    await page.locator('.pt-icon-btn[aria-label="关闭面板"]').click();
+    await tapFab(page);
+    const box = await page.evaluate(() => {
+      const host = document.querySelector('#open-host');
+      const el = host.shadowRoot.querySelector('#inner-scroll');
+      const r = el.getBoundingClientRect();
+      return { x: r.x, y: r.y, width: r.width, height: r.height };
+    });
+    await page.mouse.move(box.x + 30, box.y + box.height - 10);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 30, box.y + 5, { steps: 6 });
+    await page.waitForTimeout(120);
+    await page.mouse.up();
+    await page.waitForTimeout(100);
+    const scrollTop = await page.evaluate(() => {
+      return document.querySelector('#open-host').shadowRoot.querySelector('#inner-scroll').scrollTop;
+    });
+    assert.ok(scrollTop > 0, `inner shadow container scrolled: ${scrollTop}`);
+    // exit picker
+    await page.locator('.pt-hint-exit').click();
+  });
+
+  await test('closed shadow root: host element is picked instead of crashing', async () => {
+    await tapFab(page);
+    const box = await page.locator('#closed-host').boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + 12);
+    await page.locator('.pt-panel.is-open').waitFor({ state: 'visible' });
+    await switchTo(page, 'JSON');
+    const snap = await preJson(page);
+    assert.equal(snap.element.tag, 'div');
+    assert.equal(snap.element.selector, '#closed-host');
+    assert.equal(snap.element.inShadowRoot, false);
+  });
+
+  await test('shadow flow: no runtime errors', async () => {
+    assert.deepEqual(page.__errors || [], []);
+  });
+
+  await context.close();
+}
+
+async function cspFlow(name, gmShimChoice, expectMode) {
+  const { context, page } = await newPage({ gmShim: gmShimChoice });
+  await page.goto(`${base}/csp.html`);
+  await inject(page);
+
+  await test(`${name}: UI is styled and pick flow works (expect ${expectMode})`, async () => {
+    const info = await page.evaluate(() => {
+      const host = document.querySelector('[data-pt-host]');
+      return {
+        hasShadow: !!(host && host.shadowRoot),
+        hostId: host ? host.id : '',
+        hostClass: host ? host.className : '',
+      };
+    });
+    if (expectMode === 'shadow') {
+      assert.equal(info.hasShadow, true, 'shadow root present');
+    } else {
+      assert.equal(info.hasShadow, false, 'light DOM fallback');
+      assert.equal(info.hostId, '__pt_root');
+    }
+    const fab = page.locator('.pt-fab');
+    assert.equal(await fab.isVisible(), true);
+    const bg = await fab.evaluate((el) => getComputedStyle(el).backgroundColor);
+    assert.equal(bg, 'rgb(37, 99, 235)', 'fab styles applied');
+    const box = await fab.boundingBox();
+    assert.ok(box.x > VIEW.width - 70, `fab positioned at right edge, x=${box.x}`);
+
+    await fab.click();
+    await page.locator('.pt-overlay.is-active').waitFor({ state: 'visible' });
+    const hint = await page.locator('.pt-hint').boundingBox();
+    assert.ok(hint && hint.y < 40, 'hint bar positioned at top');
+    const target = await pageCenter(page, '#csp-btn');
+    await page.mouse.click(target.x, target.y);
+    await page.locator('.pt-panel.is-open').waitFor({ state: 'visible' });
+    const panelBg = await page.locator('.pt-panel').evaluate((el) => getComputedStyle(el).backgroundColor);
+    assert.equal(panelBg, 'rgb(255, 255, 255)', 'panel styles applied');
+    const text = await preText(page);
+    assert.ok(text.includes('selector: #csp-btn  (unique)'), 'snapshot built');
+    await page.locator('.pt-actions .pt-btn--primary').click();
+    assert.ok((await page.evaluate(() => window.__gmClipboard)).includes('selector: #csp-btn'));
+  });
+
+  await test(`${name}: no runtime errors`, async () => {
+    assert.deepEqual(page.__errors || [], []);
+  });
+
+  await context.close();
+}
+
+// ---------------------------------------------------------------------------
+// Run
+// ---------------------------------------------------------------------------
+browser = await chromium.launch();
+console.log('basic flow (mouse):');
+await basicFlow();
+console.log('touch flow:');
+await touchFlow();
+console.log('shadow DOM flow:');
+await shadowFlow();
+console.log('CSP flow (constructed stylesheet):');
+await cspFlow('csp + constructed stylesheet', gmShim, 'shadow');
+console.log('CSP flow (light DOM fallback):');
+await cspFlow('csp + no constructable stylesheet', gmShimNoConstructable, 'light');
+await browser.close();
+server.close();
+
+const failed = results.filter((r) => !r.ok);
+console.log(`\n${results.length - failed.length}/${results.length} tests passed`);
+if (failed.length > 0) {
+  console.log('failed: ' + failed.map((f) => f.name).join('; '));
+  process.exit(1);
+}

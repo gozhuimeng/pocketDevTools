@@ -1,0 +1,212 @@
+# Pocket DevTools
+
+移动端元素检查器油猴脚本：在 Android + Via 浏览器里，像 DevTools 的元素选择器一样点选页面元素，高亮它，并把**标签、唯一选择器、尺寸、盒模型、关键计算样式**一键复制成文本或 JSON，直接粘进对话里描述样式问题。
+
+- 单文件成品：`dist/pocket-devtools.user.js`（约 88KB，远低于 Via 4MB 上限）
+- 原生 TypeScript + DOM，无运行时依赖，全部离线可用
+- 界面与样式内联在脚本里，通过 Shadow DOM + constructed stylesheet 隔离，带严格 CSP 降级路径
+- 通过标准油猴 API 编写，**PC 端 Tampermonkey / Violentmonkey 也能直接安装使用**（见下文）
+
+## 安装
+
+### Android + Via
+
+1. 电脑上执行 `npm install && npm run build`，得到 `dist/pocket-devtools.user.js`。
+2. 把该文件传到手机（数据线、网盘、聊天工具均可），在 Via 中打开这个 `.user.js` 文件。
+3. Via 会弹出脚本安装页，确认安装并启用（`@match *://*/*`，所有 http/https 页面生效）。
+4. 打开任意网页，页面右侧会出现蓝色圆形准星悬浮球；Via 菜单里的脚本菜单（不同版本位置可能略有差异）中也会出现两条命令：
+   - `元素选择：开始 / 退出`
+   - `显示 / 隐藏悬浮球`
+
+> Via 只能安装单个脚本；如果之前装了其他脚本，需要先移除或停用。本脚本也可像普通 `.user.js` 一样粘贴进 Via 的脚本编辑器保存。
+
+### PC 端（仅用于简单测试）
+
+脚本只用了 `GM_setClipboard`、`GM_getValue`、`GM_setValue`、`GM_registerMenuCommand`、`GM_addStyle` 这几个各管理器都支持的标准 API，因此在桌面 Chrome / Edge / Firefox 上装 Tampermonkey 或 Violentmonkey 后，直接新建脚本粘贴 `dist/pocket-devtools.user.js` 即可运行：
+
+- 鼠标点击页面元素即可选中（没有 hover 预览，交互与手机一致）；
+- 选择模式下用鼠标滚轮滚动页面或内部滚动容器；
+- 悬浮球可以用鼠标拖动；复制走 `GM_setClipboard`；
+- 桌面端仅建议用于验证功能，最终以 Via 真机为准。
+
+## 使用方法
+
+1. **进入选择模式**：点悬浮球，或用脚本菜单「元素选择：开始 / 退出」。
+   - 屏幕上出现淡蓝色遮罩和顶部提示条「轻点选择元素 · 滑动滚动」；
+   - 选择模式下**滑动 = 滚动页面**（优先滚动手指下的内部滚动容器，带惯性），**轻点 = 选中手指下的元素**；
+   - 遮罩会拦截所有触摸，不会点到页面按钮、链接、输入框，也不会产生页面点击；点提示条上的「退出」可随时取消。
+2. **查看结果**：选中后遮罩退出，元素被高亮（蓝色描边 + 尺寸标签；margin 橙色 / border 黄色 / padding 绿色 / content 蓝色），底部弹出信息面板。
+   - 面板打开后页面可以正常滚动，高亮跟随元素；滚出屏幕后点「定位」可滚回元素；
+   - 顶部显示标签、唯一性徽标、Shadow DOM 徽标、选择器和**可横向滑动的层级面包屑**，点任意祖先可切换选中它；
+   - 标签页在「文本 / JSON」之间切换预览，点「复制文本 / 复制 JSON」复制当前预览；选择器右侧的「复制」只复制选择器；
+   - 「重选」关闭面板并回到选择模式；「关闭」退出所有浮层并恢复悬浮球。
+3. **拖拽悬浮球**：按住拖动，松手自动吸附到左右边缘，位置和贴边方向会记忆；横竖屏切换、窗口缩放会自动重新贴边。
+4. **设置**（面板内「设置」标签）：
+   - 输出档位：简洁（默认，省略默认值）/ 完整（输出全部白名单字段）
+   - HTML 片段：是否附带 outerHTML 摘要（默认开，200 字符以内，清理 base64 与超长属性）
+   - URL 去掉参数：默认隐藏 `?query` 与 `#hash`，避免把 token 粘给模型；关闭后输出完整 URL
+   - 盒模型高亮层：是否显示 margin / border / padding / content 色块（默认开）
+   - 悬浮球：显示 / 隐藏（隐藏后可用脚本菜单重新显示）
+   - 当前站点：停用后本站点不再显示悬浮球，可用脚本菜单重新启用
+   - 悬浮球位置：恢复默认位置
+
+所有设置保存在脚本存储里（键带 `pocket-devtools:` 前缀，避免与 Via 里其他脚本冲突）；设置修改即时生效并保存，下次打开页面沿用。
+
+## 输出示例
+
+### 文本（简洁档）
+
+```text
+[element]
+tag: button
+selector: #submit-btn  (unique)
+text: "提交订单"
+size: 96x40  (content 64x24)
+rect: x=41, y=223.81  (viewport 390x844, dpr 3, scroll 0,0)
+margin: 4px 8px
+padding: 8px 16px
+border: 0
+layout: display=inline-flex, position=static, boxSizing=border-box, justifyContent=center, alignItems=center, gap=8px
+paint: color=#ffffff, backgroundColor=#1677ff, borderRadius=8px
+typography: fontFamily="PingFang SC", sans-serif, fontSize=16px, fontWeight=600, lineHeight=24px, textAlign=center
+html: <button id="submit-btn" class="btn btn-primary" type="button">提交订单</button>
+```
+
+### JSON（字段固定）
+
+```json
+{
+  "url": "https://example.com/path",
+  "title": "页面标题",
+  "viewport": { "width": 390, "height": 844, "dpr": 3, "scrollX": 0, "scrollY": 420 },
+  "element": {
+    "tag": "button",
+    "selector": "#submit-btn",
+    "selectorType": "id",
+    "selectorVerified": true,
+    "inShadowRoot": false,
+    "text": "提交订单",
+    "html": "<button id=\"submit-btn\" class=\"btn btn-primary\" type=\"button\">提交订单</button>",
+    "childCount": 0,
+    "depth": 5,
+    "rect": { "x": 41, "y": 223.81, "width": 96.02, "height": 40 },
+    "box": {
+      "content": { "width": 64.02, "height": 24 },
+      "padding": { "top": 8, "right": 16, "bottom": 8, "left": 16 },
+      "border": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
+      "margin": { "top": 4, "right": 8, "bottom": 4, "left": 8 }
+    },
+    "styles": {
+      "display": "inline-flex",
+      "position": "static",
+      "color": "#ffffff",
+      "backgroundColor": "#1677ff",
+      "fontSize": "16px",
+      "fontWeight": "600",
+      "lineHeight": "24px",
+      "textAlign": "center"
+    }
+  }
+}
+```
+
+（实际 JSON 包含简洁档约 20 个字段，完整档约 45 个字段。）
+
+### 选择器规则
+
+生成后都会用 `querySelectorAll` 校验唯一性且命中同一元素（`selectorVerified`）：
+
+1. 稳定且唯一的 `id`（排除随机/动态 id，如长数字、UUID、React `:r0:` 等）→ `#id`
+2. 稳定属性：`data-testid`、`data-test`、`data-cy`、`data-qa`、`data-test-id`、`data-id`、`name`、`aria-label`、`title`、`alt`、`placeholder`、`for` → `[data-testid="x"]` 或 `tag[attr="x"]`
+3. 标签 + 稳定类名（排除 CSS Modules / CSS-in-JS 哈希类名；Tailwind 类名中的 `:`、`/`、`[`、`]` 会正确转义，并尽量缩短为最短唯一组合）→ `tag.class`
+4. 最近稳定 id 祖先 + 后代路径 → `#card > button:nth-of-type(3)`
+5. 完整结构路径 → `html > body > ...`
+
+**Open Shadow DOM**：支持选入开放影子根，选择器格式为 `宿主选择器 >>> 影子根内选择器`（例如 `#open-host >>> [data-testid="inner-btn"]`），并带 `inShadowRoot: true` 与 `Shadow DOM` 徽标。这是给人和模型看的定位描述，**不是标准 CSS**；程序里定位请先对宿主用 `document.querySelector`，再对 `shadowRoot.querySelector` 用后半段。
+
+### 计算样式白名单
+
+- **layout**：display、position、top/right/bottom/left、zIndex、float、boxSizing、overflowX/Y、flexDirection、flexWrap、justifyContent、alignItems、alignSelf、gap、gridTemplateColumns/Rows、order、verticalAlign、aspectRatio
+- **paint**：color、backgroundColor、backgroundImage、opacity、visibility、borderRadius、borderStyle、borderColor、boxShadow、transform、filter、clipPath、mixBlendMode、objectFit、listStyleType
+- **typography**：fontFamily、fontSize、fontWeight、fontStyle、lineHeight、letterSpacing、textAlign、textDecoration、textTransform、textIndent、whiteSpace、wordBreak、overflowWrap、textOverflow、lineClamp（-webkit-line-clamp）、webkitTextFillColor、textShadow、writingMode
+
+颜色统一归一化为 `#rrggbb` / `#rrggbbaa` / `transparent`；尺寸为 px 数值；超长值会截断。
+
+## 剪贴板兜底
+
+依次尝试：`GM_setClipboard` → `navigator.clipboard.writeText` → `document.execCommand('copy')`。全部失败时弹出只读文本框并自动全选，长按手动复制即可。
+
+## 已知限制
+
+- **iframe**：脚本带 `@noframes`，不会注入 iframe，选不到 iframe 内元素；可以选中 `<iframe>` 元素本身。
+- **closed shadow root**：页面脚本无法读取 closed 影子根，点击其内部时只能选中宿主元素。
+- **CSP**：优先使用 Shadow DOM + `CSSStyleSheet` + `adoptedStyleSheets`（不受 `style-src` 限制）；不支持该 API 的旧 WebView 会尝试 `<style>`，被 CSP 拦截时自动降级为 Light DOM + `GM_addStyle`（脚本管理器注入，可绕过页面 CSP）。极少数页面仍可能无法显示样式。
+- **top layer**：页面用 `showModal()` 打开的 `<dialog>`、popover 位于浏览器顶层，在较老的 Android System WebView 上可能盖住遮罩/高亮或无法选到其内部。
+- **事件隔离**：遮罩和 UI 在冒泡阶段拦截了所有触摸/点击/滚轮事件，页面普通按钮、链接、输入框不会被误触；但页面如果在 `window`/`document` 的**捕获阶段**注册了全局监听，仍可能收到事件（平台限制，无法完全避免）。Via 的返回手势/返回键不会退出选择模式，请用提示条上的「退出」或面板「关闭」。
+- **不读取**：伪元素（`::before`/`::after`）、文本节点、光标样式、「样式来自哪个 CSS 文件/规则」（跨域样式表拿不到规则）；不修改页面、不截图、不支持多元素对比、不上传任何数据。
+- **rect 是选中时刻的值**：滚动后快照里的 rect/scroll 不会刷新；需要最新位置可重新选择或点「定位」。
+- 多行/换行的行内元素（如跨行的 `<a>`）高亮使用整体包围盒。
+- Via 不支持注销脚本菜单命令，所以菜单固定只有两条；已停用站点仍会在菜单里看到这两条命令，点击即可重新启用。
+- Via 没有存储变更监听，设置修改只在当前页面和之后新开的页面生效，不会实时同步到已打开的其他标签页。
+- 通过 CSS `transform` 之外的方式（如 `zoom`、浏览器字体缩放）改变布局时，高亮坐标可能有细微偏差。
+
+## 开发
+
+```bash
+npm install          # 安装 esbuild、typescript、playwright（仅测试用）
+npm run build        # 生成 dist/pocket-devtools.user.js
+npm run build:min    # 压缩版
+npm run watch        # 监听源码改动自动重建
+npm run typecheck    # TypeScript 严格检查
+npx playwright install chromium   # 首次跑端到端测试前执行
+npm run test:e2e     # 28 个端到端用例（Chromium 无头 + GM API 模拟）
+```
+
+端到端测试覆盖：悬浮球/遮罩/点选不误触页面、文本与 JSON 输出、剪贴板、面包屑、选择器回退（data-testid / 动态类名 / Tailwind 转义类名）、盒模型、设置切换、元素被移除提示、站点停用与菜单恢复、悬浮球拖拽、触摸滑动滚动与内部滚动容器、open/closed Shadow DOM、严格 CSP 下的 constructed stylesheet 与 Light DOM 降级。
+
+> 测试时会在 `<html>` 上设置 `data-pt-open="1"`，让宿主 Shadow DOM 以 open 模式挂载便于自动化断言；正式使用时不设置该属性，默认 closed。需要桌面调试时也可以手动加这个属性再注入脚本。
+
+### 目录结构
+
+```text
+build.mjs                 esbuild 构建脚本（生成 UserScript 头部）
+src/
+  main.ts                 入口：菜单、生命周期、选择流程、设置联动
+  types.ts                Settings / ElementSnapshot 等类型与默认设置
+  globals.d.ts            GM API 声明
+  core/
+    selector.ts           唯一选择器生成与校验、面包屑链、Shadow DOM 穿越
+    styles.ts             计算样式白名单提取、盒模型读取、颜色归一化
+    serialize.ts          快照构建、文本输出
+  shared/
+    storage.ts            带命名空间的 GM 存储封装
+    clipboard.ts          剪贴板多级兜底
+    util.ts               CSS.escape、格式化等工具
+  ui/
+    host.ts               Shadow DOM / Light DOM 降级宿主与事件屏蔽
+    css.ts                全部界面样式
+    fab.ts                悬浮球（拖动、贴边、位置记忆）
+    picker.ts             选择模式遮罩、点选、自定义滚动与惯性、点击吞掉
+    highlighter.ts        高亮层与盒模型色块
+    panel.ts              底部面板、预览、面包屑、设置
+    toast.ts / fallback.ts 提示与手动复制弹窗
+tests/
+  fixtures/               本地测试页（基础、Shadow DOM、CSP）
+  e2e.mjs                 端到端测试
+```
+
+## 真机自测清单（Via v7.6.2）
+
+- [ ] Via 安装脚本后打开普通网页，右侧出现悬浮球；Via 脚本菜单里有两条命令
+- [ ] 点悬浮球进入选择模式，滑动页面能滚动，轻点按钮/链接不会触发页面跳转或点击
+- [ ] 点选一个按钮，高亮位置、尺寸标签、margin/padding 色块正确，底部面板弹出
+- [ ] 点「复制文本」「复制 JSON」「选择器复制」，能粘贴到对话里且内容完整
+- [ ] 面板打开时滚动页面，高亮跟随；滚远后点「定位」滚回并继续高亮
+- [ ] 点面包屑祖先切换选中；点「重选」再次进入选择模式
+- [ ] 拖动悬浮球到左边，松手吸附；刷新页面后位置保留
+- [ ] 设置里切「完整」、关掉「HTML 片段」、关掉「URL 去掉参数」，预览和复制内容随之变化
+- [ ] 设置里停用当前站点 → 悬浮球消失；通过脚本菜单重新启用 → 悬浮球回来
+- [ ] 打开一个带内部滚动列表的网页，在选择模式里滑动内部列表能滚动列表本身
+- [ ] 打开一个使用 Tailwind / CSS Modules 的网页，选择器能唯一命中（或回退到结构路径）
+- [ ] 打开一个严格 CSP 站点（如 GitHub），检查悬浮球、面板样式是否正常（若异常请反馈站点地址）
+- [ ] 用系统返回键/手势退出选择模式后的页面状态正常（建议用提示条「退出」）

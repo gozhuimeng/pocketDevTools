@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; style-src 'self'">
+<title>Pocket DevTools CSP 测试页</title>
+<style>
+  body { margin: 0; padding: 24px 16px; font-family: sans-serif; }
+  button { padding: 10px 18px; border-radius: 8px; border: 0; background: #0ea5e9; color: #fff; font-size: 15px; }
+</style>
+</head>
+<body>
+  <h1>CSP 测试页</h1>
+  <p>style-src 'self' 会拦截内联 &lt;style&gt; 元素，用于验证 constructed stylesheet 与降级路径。</p>
+  <button id="csp-btn" type="button">CSP 按钮</button>
+</body>
+</html>
