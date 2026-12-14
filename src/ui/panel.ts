@@ -32,9 +32,10 @@ function childElements(el: Element): Element[] {
 
 /**
  * Serialize the element's own tags only: opening tag with every attribute,
- * direct text nodes, closing tag. Child elements are intentionally omitted.
+ * direct text nodes, an inline marker when child elements were omitted, and
+ * the closing tag. Child element tags are never copied.
  */
-function shallowOuterHtml(el: Element): string {
+function shallowOuterHtml(el: Element, hasChildren: boolean): string {
   const clone = el.cloneNode(false) as Element;
   const texts: string[] = [];
   for (const node of Array.from(el.childNodes)) {
@@ -44,6 +45,7 @@ function shallowOuterHtml(el: Element): string {
     }
   }
   if (texts.length > 0) clone.textContent = texts.join(' ');
+  if (hasChildren) clone.appendChild(document.createComment(' 含子标签 '));
   return clone.outerHTML;
 }
 
@@ -592,7 +594,7 @@ export class Panel {
     const hasChildren = childElements(el).length > 0;
     const fields: { key: string; value: string; note?: string }[] = [
       { key: 'tag', value: el.localName },
-      { key: 'tagHtml', value: shallowOuterHtml(el), note: hasChildren ? '含子标签' : undefined },
+      { key: 'tagHtml', value: shallowOuterHtml(el, hasChildren), note: hasChildren ? '含子标签' : undefined },
     ];
     for (const attr of QUICK_ATTRS) {
       const value = el.getAttribute(attr);

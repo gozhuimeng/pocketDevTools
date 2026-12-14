@@ -526,7 +526,7 @@ async function basicFlow() {
     assert.equal(await tagRow.locator('.pt-quick-note').textContent(), '含子标签', 'child elements are marked');
     await tagRow.click();
     let copied = await page.evaluate(() => window.__gmClipboard);
-    assert.equal(copied, '<div id="card" class="card"></div>', 'child tags are not copied');
+    assert.equal(copied, '<div id="card" class="card"><!-- 含子标签 --></div>', 'child tags are replaced by an inline marker');
     assert.ok(!copied.includes('<h2') && !copied.includes('<button'), 'no descendant markup in the copied tag');
     await closePanel(page);
 
@@ -538,6 +538,19 @@ async function basicFlow() {
     await row2.click();
     copied = await page.evaluate(() => window.__gmClipboard);
     assert.equal(copied, '<div id="empty-class" class="">模型</div>');
+    await closePanel(page);
+
+    // Direct text around child elements is kept and the marker sits inside the tag pair
+    await pickSelector(page, '#mixed-parent');
+    const row3 = page.locator('.pt-quick-item[data-pt-key="tagHtml"]');
+    assert.equal(
+      await row3.locator('.pt-quick-val').textContent(),
+      '<div id="mixed-parent" class="mixed">前面的文本 后面的文本<!-- 含子标签 --></div>',
+    );
+    await row3.click();
+    copied = await page.evaluate(() => window.__gmClipboard);
+    assert.equal(copied, '<div id="mixed-parent" class="mixed">前面的文本 后面的文本<!-- 含子标签 --></div>');
+    assert.equal(await row3.locator('.pt-quick-note').textContent(), '含子标签');
     await closePanel(page);
   });
 
