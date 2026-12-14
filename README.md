@@ -20,6 +20,25 @@
 
 > Via 只能安装单个脚本；如果之前装了其他脚本，需要先移除或停用。本脚本也可像普通 `.user.js` 一样粘贴进 Via 的脚本编辑器保存。
 
+### 通过网络临时服务安装（不方便传文件时）
+
+项目自带一个只读的临时 HTTP 服务，把 `dist/pocket-devtools.user.js` 暴露到局域网：
+
+```bash
+npm run build
+npm run serve              # 默认监听 0.0.0.0:8787，可加参数：npm run serve -- --port 8787
+```
+
+终端会打印手机可访问的地址（如 `http://<IP>:8787/`）。用手机 Via 打开该地址，点页面上的「安装 / 更新油猴脚本」按钮，Via 弹出脚本安装页后确认安装或更新即可。安装完成后在电脑终端按 `Ctrl+C` 关闭服务。
+
+- 脚本地址固定为 `/pocket-devtools.user.js`，响应头带 `Content-Type: text/javascript; charset=utf-8`、`Content-Disposition: inline` 和 `Cache-Control: no-store`；每次 `npm run build` 后无需重启服务，手机刷新即可拿到最新版本。
+- 手机与电脑需在同一局域网（`http://localhost` 仅本机可用，不能发给手机）。
+- **WSL 网络注意**：
+  - Windows 11 镜像网络模式（`.wslconfig` 中 `networkingMode=mirrored`）：通常可直接用服务打印的 WSL IP 访问；不通时检查 Windows 防火墙是否放行该端口。
+  - 默认 NAT 模式：手机访问不到 WSL 内部 IP。按服务启动时打印的两条管理员 PowerShell 命令操作——`netsh interface portproxy` 端口转发 + `New-NetFirewallRule` 防火墙放行——然后在手机上打开 `http://<Windows 电脑的局域网 IP>:8787/`。安装完可用 `netsh interface portproxy delete v4tov4 listenaddress=0.0.0.0 listenport=8787` 删除转发。
+- **其他网络方案**：手机与电脑不在同一网络时，可把 `dist/pocket-devtools.user.js` 放到任意手机能访问的静态地址（Gist Raw、对象存储、临时隧道等），URL 以 `.user.js` 结尾即可在 Via 中打开安装。
+- 若 Via 打开链接后直接显示源码而不是安装页：确认地址以 `.user.js` 结尾（可带查询参数）、响应类型为 `text/javascript`，再回到索引页点按钮重新打开。
+
 ### PC 端（仅用于简单测试）
 
 脚本只用了 `GM_setClipboard`、`GM_getValue`、`GM_setValue`、`GM_registerMenuCommand`、`GM_addStyle` 这几个各管理器都支持的标准 API，因此在桌面 Chrome / Edge / Firefox 上装 Tampermonkey 或 Violentmonkey 后，直接新建脚本粘贴 `dist/pocket-devtools.user.js` 即可运行：
@@ -157,6 +176,7 @@ npm install          # 安装 esbuild、typescript、playwright（仅测试用�
 npm run build        # 生成 dist/pocket-devtools.user.js
 npm run build:min    # 压缩版
 npm run watch        # 监听源码改动自动重建
+npm run serve        # 临时 HTTP 服务，供手机 Via 通过网络下载安装脚本（默认 8787 端口）
 npm run typecheck    # TypeScript 严格检查
 npx playwright install chromium   # 首次跑端到端测试前执行
 npm run test:e2e     # 28 个端到端用例（Chromium 无头 + GM API 模拟）
@@ -170,6 +190,8 @@ npm run test:e2e     # 28 个端到端用例（Chromium 无头 + GM API 模拟�
 
 ```text
 build.mjs                 esbuild 构建脚本（生成 UserScript 头部）
+scripts/
+  serve.mjs               手机安装用的临时 HTTP 服务（WSL 端口转发提示）
 src/
   main.ts                 入口：菜单、生命周期、选择流程、设置联动
   types.ts                Settings / ElementSnapshot 等类型与默认设置
