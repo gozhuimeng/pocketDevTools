@@ -1,6 +1,6 @@
 {
   "name": "pocket-devtools",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Via / mobile userscript: pick an element, highlight it, and copy its selector, box model and key computed styles as text or JSON.",
   "private": true,
   "type": "module",
