@@ -70,6 +70,7 @@ function sanitizeSettings(input: Partial<Settings>): Settings {
       typeof input.panelRatio === 'number' && isFinite(input.panelRatio)
         ? Math.min(0.95, Math.max(0.2, input.panelRatio))
         : base.panelRatio,
+    panelDock: input.panelDock === 'top' ? 'top' : 'bottom',
   };
 }
 

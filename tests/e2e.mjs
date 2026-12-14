@@ -11,6 +11,7 @@ const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const fixturesDir = path.join(rootDir, 'tests/fixtures');
 const scriptSource = fs.readFileSync(path.join(rootDir, 'dist/pocket-devtools.user.js'), 'utf8');
 const VIEW = { width: 390, height: 844 };
+const MIN_PANEL = Math.min(340, Math.round(VIEW.height * 0.85));
 
 // ---------------------------------------------------------------------------
 // Fixture server
@@ -517,7 +518,7 @@ async function basicFlow() {
     let hb = await handle.boundingBox();
     const cx = hb.x + hb.width / 2;
 
-    // Drag to 210px tall: below the 280px minimum but above the dismiss
+    // Drag to 210px tall: below the minimum but above the dismiss
     // threshold (~135px) -> snaps back to the minimum and stays open.
     const startY = hb.y + hb.height / 2;
     await page.mouse.move(cx, startY);
@@ -530,10 +531,10 @@ async function basicFlow() {
     );
     await page.mouse.up();
     box = await panel.boundingBox();
-    assert.ok(box.height >= 279 && box.height <= 281, `snapped to min height ${box.height}`);
+    assert.ok(Math.abs(box.height - MIN_PANEL) <= 2, `snapped to min height ${box.height}`);
     assert.equal(await panel.evaluate((el) => el.classList.contains('is-open')), true);
     let stored = JSON.parse(await page.evaluate(() => window.__gmStore['pocket-devtools:settings']));
-    assert.ok(Math.abs(stored.panelRatio - 280 / vh) < 0.01, `min ratio saved ${stored.panelRatio}`);
+    assert.ok(Math.abs(stored.panelRatio - MIN_PANEL / vh) < 0.01, `min ratio saved ${stored.panelRatio}`);
     const previewBox = await page.locator('.pt-preview').boundingBox();
     assert.ok(previewBox.height >= 40, `preview still visible at min height: ${previewBox.height}`);
 
@@ -552,12 +553,80 @@ async function basicFlow() {
     assert.equal(await page.locator('.pt-hl.is-visible').count(), 0, 'highlight hidden after dismiss');
     await page.locator('.pt-fab.is-visible').waitFor({ state: 'visible' });
     stored = JSON.parse(await page.evaluate(() => window.__gmStore['pocket-devtools:settings']));
-    assert.ok(Math.abs(stored.panelRatio - 280 / vh) < 0.01, 'dismiss must not overwrite the saved ratio');
+    assert.ok(Math.abs(stored.panelRatio - MIN_PANEL / vh) < 0.01, 'dismiss must not overwrite the saved ratio');
 
     // Selecting again reopens at the saved height.
     await pickSelector(page, '#submit-btn');
     box = await panel.boundingBox();
-    assert.ok(box.height >= 279 && box.height <= 281, `reopened at saved height ${box.height}`);
+    assert.ok(Math.abs(box.height - MIN_PANEL) <= 2, `reopened at saved height ${box.height}`);
+    await closePanel(page);
+  });
+
+  await test('panel: dock toggle moves the drawer to the top so the footer stays visible', async () => {
+    const vh = VIEW.height;
+    const panel = page.locator('.pt-panel');
+    await pickSelector(page, '#submit-btn');
+    await switchTo(page, '快捷');
+    assert.equal(await panel.evaluate((el) => el.classList.contains('is-docked-bottom')), true);
+
+    // Move to top and keep the saved height
+    await page.locator('.pt-title-row .pt-icon-btn[aria-label="面板移到顶部"]').click();
+    await page.locator('.pt-panel.is-docked-top').waitFor({ state: 'visible' });
+    let box = await panel.boundingBox();
+    assert.ok(Math.abs(box.y) <= 1, `panel attached to top: y=${box.y}`);
+    assert.ok(Math.abs(box.height - MIN_PANEL) <= 2, `keeps saved height: ${box.height}`);
+
+    // Footer is reachable / visible below the top-docked panel
+    const footerY = await page.evaluate(() => document.querySelector('footer').getBoundingClientRect().y);
+    const hitTag = await page.evaluate(({ x, y }) => {
+      const el = document.elementFromPoint(x, y);
+      return el ? el.tagName : null;
+    }, { x: VIEW.width / 2, y: footerY + 10 });
+    assert.equal(hitTag, 'FOOTER', 'footer is not covered by the top-docked panel');
+    let stored = JSON.parse(await page.evaluate(() => window.__gmStore['pocket-devtools:settings']));
+    assert.equal(stored.panelDock, 'top');
+
+    // Settings control can move it back to the bottom
+    await openSettings(page);
+    const dockRow = await settingRow(page, '面板位置');
+    await dockRow.locator('.pt-seg button', { hasText: '底部' }).click();
+    assert.equal(await page.locator('.pt-panel.is-docked-top').count(), 0);
+    box = await panel.boundingBox();
+    assert.ok(Math.abs(box.y + box.height - vh) <= 2, `back at the bottom: ${JSON.stringify(box)}`);
+    stored = JSON.parse(await page.evaluate(() => window.__gmStore['pocket-devtools:settings']));
+    assert.equal(stored.panelDock, 'bottom');
+
+    // Top-docked drag direction: pull the bottom handle down to grow, up to dismiss
+    await switchTo(page, '快捷');
+    await page.locator('.pt-title-row .pt-icon-btn[aria-label="面板移到顶部"]').click();
+    await page.locator('.pt-panel.is-docked-top').waitFor({ state: 'visible' });
+    const handle = page.locator('.pt-resize-handle');
+    let hb = await handle.boundingBox();
+    const cx = hb.x + hb.width / 2;
+    const cy = hb.y + hb.height / 2;
+    await page.mouse.move(cx, cy);
+    await page.mouse.down();
+    await page.mouse.move(cx, cy + 80, { steps: 6 });
+    await page.mouse.up();
+    box = await panel.boundingBox();
+    assert.ok(Math.abs(box.y) <= 1 && Math.abs(box.height - (MIN_PANEL + 80)) <= 2, `top dock grew downward: ${JSON.stringify(box)}`);
+    hb = await handle.boundingBox();
+    await page.mouse.move(cx, hb.y + hb.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(cx, 5, { steps: 10 });
+    await page.mouse.up();
+    await page.locator('.pt-panel.is-open').waitFor({ state: 'hidden', timeout: 2000 });
+    await page.locator('.pt-fab.is-visible').waitFor({ state: 'visible' });
+    stored = JSON.parse(await page.evaluate(() => window.__gmStore['pocket-devtools:settings']));
+    assert.ok(Math.abs(stored.panelRatio - (MIN_PANEL + 80) / vh) < 0.01, 'dismissing a top-docked panel keeps the saved height');
+
+    // Reopen: dock position and height persist
+    await pickSelector(page, '#submit-btn');
+    assert.equal(await page.locator('.pt-panel.is-docked-top').count(), 1);
+    box = await panel.boundingBox();
+    assert.ok(Math.abs(box.height - (MIN_PANEL + 80)) <= 2, `reopened at saved height: ${box.height}`);
+    // reset dock to bottom for the tests that follow
+    await page.locator('.pt-title-row .pt-icon-btn[aria-label="面板移到底部"]').click();
     await closePanel(page);
   });
 
@@ -1077,6 +1146,11 @@ async function narrowFlow() {
     }
     const crumbs = await page.locator('.pt-crumbs').boundingBox();
     assert.ok(crumbs.width >= 120, `breadcrumbs still have room: ${crumbs.width}`);
+    const titleMetrics = await page.locator('.pt-title-row').evaluate((el) => ({ sw: el.scrollWidth, cw: el.clientWidth }));
+    assert.ok(titleMetrics.sw <= titleMetrics.cw + 1, `title row fits without overflow: ${JSON.stringify(titleMetrics)}`);
+    const dockBtn = page.locator('.pt-title-row .pt-icon-btn[aria-label="面板移到顶部"]');
+    const db = await dockBtn.boundingBox();
+    assert.ok(db.x >= 0 && db.x + db.width <= 320, 'dock toggle visible on narrow screens');
     // Panel default height (55% of 640 = 352px) leaves a usable preview
     const panelBox = await page.locator('.pt-panel').boundingBox();
     assert.ok(Math.abs(panelBox.height - 352) <= 2, `panel height ${panelBox.height}`);

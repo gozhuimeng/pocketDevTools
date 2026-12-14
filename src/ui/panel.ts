@@ -65,6 +65,7 @@ export class Panel {
   private badgeVerified: HTMLElement;
   private badgeShadow: HTMLElement;
   private handleEl: HTMLDivElement;
+  private dockBtn: HTMLButtonElement;
   private expandBtn: HTMLButtonElement;
   private closeBtn: HTMLButtonElement;
   private selectorEl: HTMLElement;
@@ -92,6 +93,7 @@ export class Panel {
   private format: OutputFormat = 'quick';
   private expanded = false;
   private settingsOpen = false;
+  private dock: 'bottom' | 'top' = 'bottom';
   private ratio = 0.55;
   private dragPointerId: number | null = null;
   private dragStartY = 0;
@@ -104,19 +106,26 @@ export class Panel {
     this.el.setAttribute('role', 'dialog');
     this.el.setAttribute('aria-label', '元素信息');
 
-    // --- header ---
-    const head = h('div', 'pt-panel-head');
+    // --- resize handle (visually top for a bottom dock; moved to the bottom
+    // for a top dock via CSS order) ---
     this.handleEl = h('div', 'pt-resize-handle');
     this.handleEl.setAttribute('role', 'separator');
     this.handleEl.setAttribute('aria-label', '拖动调整面板高度');
     this.handleEl.setAttribute('aria-orientation', 'horizontal');
     this.handleEl.appendChild(h('div', 'pt-grabber'));
-    head.appendChild(this.handleEl);
+    this.el.appendChild(this.handleEl);
+
+    // --- header ---
+    const head = h('div', 'pt-panel-head');
     const titleRow = h('div', 'pt-title-row');
     this.tagEl = h('span', 'pt-tag', '<element>');
     this.badgeVerified = h('span', 'pt-badge', '唯一');
     this.badgeShadow = h('span', 'pt-badge pt-badge--shadow', 'Shadow DOM');
     this.badgeShadow.style.display = 'none';
+    this.dockBtn = h('button', 'pt-icon-btn', '⇧');
+    this.dockBtn.type = 'button';
+    this.dockBtn.setAttribute('aria-label', '面板移到顶部');
+    this.dockBtn.setAttribute('title', '面板移到顶部');
     this.expandBtn = h('button', 'pt-mini-btn', '展开');
     this.expandBtn.type = 'button';
     this.expandBtn.style.marginLeft = '6px';
@@ -128,6 +137,7 @@ export class Panel {
     titleRow.appendChild(this.badgeVerified);
     titleRow.appendChild(this.badgeShadow);
     titleRow.appendChild(h('span', 'pt-spacer'));
+    titleRow.appendChild(this.dockBtn);
     titleRow.appendChild(this.expandBtn);
     titleRow.appendChild(this.closeBtn);
     head.appendChild(titleRow);
@@ -208,6 +218,10 @@ export class Panel {
     // --- events ---
     this.closeBtn.addEventListener('click', () => this.deps.onClose());
     this.expandBtn.addEventListener('click', () => this.toggleExpanded());
+    this.dockBtn.addEventListener('click', () => {
+      this.deps.updateSettings({ panelDock: this.dock === 'bottom' ? 'top' : 'bottom' });
+      this.renderSettingsIfOpen();
+    });
     this.copySelBtn.addEventListener('click', () => {
       if (!this.snapshot) return;
       this.doCopy(this.snapshot.element.selector, '已复制选择器');
@@ -278,6 +292,7 @@ export class Panel {
     this.selectorEl.scrollLeft = 0;
 
     this.renderCrumbs(chain, element);
+    this.syncDock();
     this.renderTabs();
     this.renderPreview();
     if (this.settingsOpen) this.renderSettings();
@@ -313,6 +328,25 @@ export class Panel {
     this.applyHeight();
   }
 
+  private syncDock(): void {
+    this.setDock(this.deps.getSettings().panelDock);
+  }
+
+  private setDock(dock: 'bottom' | 'top'): void {
+    this.dock = dock;
+    this.el.classList.toggle('is-docked-top', dock === 'top');
+    this.el.classList.toggle('is-docked-bottom', dock === 'bottom');
+    const toTop = dock === 'bottom';
+    const label = toTop ? '面板移到顶部' : '面板移到底部';
+    this.dockBtn.textContent = toTop ? '⇧' : '⇩';
+    this.dockBtn.setAttribute('aria-label', label);
+    this.dockBtn.setAttribute('title', label);
+  }
+
+  private renderSettingsIfOpen(): void {
+    if (this.settingsOpen) this.renderSettings();
+  }
+
   // -------------------------------------------------------------------------
   // Panel height (drag handle + expand toggle)
 
@@ -321,7 +355,9 @@ export class Panel {
   }
 
   private minPanelPx(): number {
-    return Math.min(280, Math.round(this.viewportHeight() * 0.6));
+    // Enough room for the handle, header, tabs, a slice of preview and the
+    // action bar; otherwise the handle would be clipped and impossible to grab.
+    return Math.min(340, Math.round(this.viewportHeight() * 0.85));
   }
 
   private maxPanelPx(): number {
@@ -374,9 +410,10 @@ export class Panel {
     if (this.dragPointerId !== e.pointerId) return;
     e.preventDefault();
     e.stopPropagation();
-    const dy = this.dragStartY - e.clientY;
-    // Follow the finger all the way down (below the normal minimum) so the
-    // user can "pull the drawer away" to dismiss it.
+    // Bottom dock: pull the top handle up to grow. Top dock: pull the bottom
+    // handle down to grow. In both cases the panel can be pulled all the way
+    // shut (below the normal minimum) to dismiss it.
+    const dy = this.dock === 'top' ? e.clientY - this.dragStartY : this.dragStartY - e.clientY;
     const px = Math.min(this.maxPanelPx(), Math.max(0, this.dragStartHeight + dy));
     this.dragCurrentPx = px;
     this.el.style.height = `${Math.round(px)}px`;
@@ -596,6 +633,18 @@ export class Panel {
     );
     box.appendChild(
       this.setRow('输出档位', '简洁档省略默认值，适合直接粘给模型；完整档输出全部白名单字段。', detailSeg),
+    );
+
+    const dockSeg = this.segmented(
+      ['底部', '顶部'],
+      s.panelDock === 'top' ? 1 : 0,
+      (index) => {
+        this.deps.updateSettings({ panelDock: index === 0 ? 'bottom' : 'top' });
+        this.renderSettings();
+      },
+    );
+    box.appendChild(
+      this.setRow('面板位置', '底部抽屉或顶部抽屉。查看页脚、底部标签栏时可在标题栏切到顶部。', dockSeg),
     );
 
     box.appendChild(

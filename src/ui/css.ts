@@ -225,6 +225,17 @@ export const UI_CSS = `
 .pt-ui .pt-panel.is-open {
   display: flex;
 }
+.pt-ui .pt-panel.is-docked-top {
+  top: 0;
+  bottom: auto;
+  border-radius: 0 0 16px 16px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.24);
+  padding-top: 0;
+  padding-top: env(safe-area-inset-top, 0px);
+}
+.pt-ui .pt-panel.is-docked-top .pt-panel-head {
+  padding-top: 8px;
+}
 .pt-ui .pt-panel-head {
   flex: none;
   padding: 0 12px 0;
@@ -240,6 +251,10 @@ export const UI_CSS = `
   touch-action: none;
   cursor: ns-resize;
   pointer-events: auto;
+  order: -1;
+}
+.pt-ui .pt-panel.is-docked-top .pt-resize-handle {
+  order: 99;
 }
 .pt-ui .pt-grabber {
   width: 40px;
@@ -271,7 +286,8 @@ export const UI_CSS = `
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
 }
 .pt-ui .pt-badge {
   flex: none;

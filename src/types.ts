@@ -11,6 +11,8 @@ export interface Settings {
   fab: { side: 'left' | 'right'; yRatio: number };
   /** Panel height as a ratio of the viewport height (0.2 - 0.95). */
   panelRatio: number;
+  /** Which edge the info panel is attached to. */
+  panelDock: 'bottom' | 'top';
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -22,6 +24,7 @@ export const DEFAULT_SETTINGS: Settings = {
   disabledSites: [],
   fab: { side: 'right', yRatio: 0.62 },
   panelRatio: 0.55,
+  panelDock: 'bottom',
 };
 
 export interface BoxSides {
