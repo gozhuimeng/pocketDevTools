@@ -475,6 +475,46 @@ async function basicFlow() {
     await closePanel(page);
   });
 
+  await test('panel: 后代 tree selects deeply nested nodes and breadcrumbs auto-scroll to current', async () => {
+    await pickSelector(page, '#deep-target');
+    await page.waitForTimeout(80);
+    const crumbsInfo = await page.locator('.pt-crumbs').evaluate((el) => {
+      const cur = el.querySelector('.pt-crumb.is-current');
+      if (!cur) return { scrollLeft: el.scrollLeft, visible: false };
+      const cr = el.getBoundingClientRect();
+      const br = cur.getBoundingClientRect();
+      return { scrollLeft: el.scrollLeft, visible: br.left >= cr.left - 1 && br.right <= cr.right + 1 };
+    });
+    assert.ok(crumbsInfo.scrollLeft > 0, `deep breadcrumbs scrolled to the current crumb: ${JSON.stringify(crumbsInfo)}`);
+    assert.equal(crumbsInfo.visible, true, 'current breadcrumb is visible without manual scrolling');
+
+    const parentBtn = page.locator('.pt-nav-btn').filter({ hasText: '父级' });
+    const treeBtn = page.locator('.pt-nav-btn').filter({ hasText: '后代' });
+    assert.equal(await treeBtn.isDisabled(), true, 'leaf element has no descendants');
+    for (let i = 0; i < 4; i++) await parentBtn.click();
+    assert.equal((await page.locator('.pt-selector').textContent()).trim(), '#deep-root');
+    assert.equal(await treeBtn.isDisabled(), false);
+    assert.equal(await page.locator('.pt-nav-btn').filter({ hasText: '子级' }).textContent().then((t) => t.trim()), '子级');
+
+    await treeBtn.click();
+    await page.locator('.pt-preview.is-tree').waitFor({ state: 'visible' });
+    assert.ok((await page.locator('.pt-tree-title').textContent()).includes('后代元素（4）'));
+    const rows = page.locator('.pt-tree-row');
+    assert.equal(await rows.count(), 4);
+    const labels = await rows.allTextContents();
+    console.log('tree labels:', labels.join(' | '));
+    assert.ok(labels[0].includes('deep-2'), `first descendant: ${labels[0]}`);
+    assert.ok(labels[3].includes('深层目标'), `deepest descendant: ${labels[3]}`);
+    const indents = await page.locator('.pt-tree-row .pt-tree-indent').evaluateAll((els) => els.map((el) => el.style.width));
+    assert.deepEqual(indents, ['0px', '12px', '24px', '36px']);
+
+    await rows.last().click();
+    await page.locator('.pt-preview.is-tree').waitFor({ state: 'hidden' });
+    assert.equal((await page.locator('.pt-selector').textContent()).trim(), '#deep-target');
+    assert.equal(await treeBtn.evaluate((el) => el.classList.contains('is-active')), false);
+    await closePanel(page);
+  });
+
   await test('quick tab: id/name/data-*/aria-label rows, long class ellipsis with full copy', async () => {
     await pickSelector(page, '#quick-attrs');
     assert.equal((await page.locator('.pt-tab.is-active').textContent()).trim(), '快捷', 'panel reopens on quick tab');
@@ -898,7 +938,10 @@ async function touchFlow() {
     assert.equal(await page.evaluate(() => window.__pageClicks.length), 0, 'no page clicks during drag');
     await page.locator('.pt-overlay.is-active').waitFor({ state: 'visible' });
 
-    // tap the inner scroll-box title (now visible in the scrolled viewport)
+    // The drag already proved scrolling; center the target explicitly so this
+    // test is independent of fixture height changes.
+    await page.evaluate(() => document.getElementById('scroll-card').scrollIntoView({ block: 'center' }));
+    await page.waitForTimeout(100);
     const h2Box = await pageCenter(page, '#scroll-card h2');
     await page.touchscreen.tap(h2Box.x, h2Box.y);
     await page.locator('.pt-panel.is-open').waitFor({ state: 'visible' });
@@ -1193,7 +1236,7 @@ async function narrowFlow() {
       assert.equal(clipped, false, `button text not clipped: ${await btn.textContent()}`);
     }
     const navButtons = await page.locator('.pt-nav-btn').all();
-    assert.equal(navButtons.length, 2, 'parent and child buttons');
+    assert.equal(navButtons.length, 3, 'parent, child and descendants buttons');
     for (const btn of navButtons) {
       const bb = await btn.boundingBox();
       assert.ok(bb.x >= 0 && bb.x + bb.width <= 320, `nav button within viewport: ${JSON.stringify(bb)}`);

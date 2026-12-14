@@ -98,18 +98,21 @@ export class Panel {
   private settingsBtn: HTMLButtonElement;
   private previewEl: HTMLDivElement;
   private quickEl: HTMLDivElement;
+  private treeEl: HTMLDivElement;
   private preEl: HTMLPreElement;
   private settingsEl: HTMLDivElement;
   private childrenBar: HTMLDivElement;
   private copyBtn: HTMLButtonElement;
   private parentBtn: HTMLButtonElement;
   private childBtn: HTMLButtonElement;
+  private treeBtn: HTMLButtonElement;
   private reselectBtn: HTMLButtonElement;
   private locateBtn: HTMLButtonElement;
 
   private snapshot: ElementSnapshot | null = null;
   private element: Element | null = null;
   private childrenOpen = false;
+  private treeOpen = false;
   private format: OutputFormat = 'quick';
   private expanded = false;
   private settingsOpen = false;
@@ -185,9 +188,14 @@ export class Panel {
     this.childBtn = h('button', 'pt-nav-btn', '子级');
     this.childBtn.type = 'button';
     this.childBtn.setAttribute('aria-label', '选择子级元素');
+    this.treeBtn = h('button', 'pt-nav-btn', '后代');
+    this.treeBtn.type = 'button';
+    this.treeBtn.setAttribute('aria-label', '浏览所有后代元素');
+    this.treeBtn.setAttribute('title', '浏览所有后代元素');
     crumbsRow.appendChild(this.crumbsEl);
     crumbsRow.appendChild(this.parentBtn);
     crumbsRow.appendChild(this.childBtn);
+    crumbsRow.appendChild(this.treeBtn);
     head.appendChild(crumbsRow);
     this.scrollEl.appendChild(head);
 
@@ -213,8 +221,10 @@ export class Panel {
     // --- preview (quick copy rows, or full text / JSON) ---
     this.previewEl = h('div', 'pt-preview is-quick');
     this.quickEl = h('div', 'pt-quick');
+    this.treeEl = h('div', 'pt-tree');
     this.preEl = h('pre', 'pt-pre');
     this.previewEl.appendChild(this.quickEl);
+    this.previewEl.appendChild(this.treeEl);
     this.previewEl.appendChild(this.preEl);
     this.scrollEl.appendChild(this.previewEl);
 
@@ -262,6 +272,7 @@ export class Panel {
     this.locateBtn.addEventListener('click', () => this.deps.onLocate());
     this.parentBtn.addEventListener('click', () => this.selectParent());
     this.childBtn.addEventListener('click', () => this.onChildButton());
+    this.treeBtn.addEventListener('click', () => this.toggleTree());
     this.quickTab.addEventListener('click', () => this.setFormat('quick'));
     this.textTab.addEventListener('click', () => this.setFormat('text'));
     this.jsonTab.addEventListener('click', () => this.setFormat('json'));
@@ -297,16 +308,19 @@ export class Panel {
     this.update(snapshot, element, chain);
     this.el.classList.add('is-open');
     this.applyHeight();
+    this.scheduleCrumbsScroll();
   }
 
   update(snapshot: ElementSnapshot, element: Element, chain: Element[]): void {
     this.snapshot = snapshot;
     this.element = element;
     this.closeChildrenChooser();
+    this.exitTree();
     const children = childElements(element);
     this.parentBtn.disabled = composedParent(element) === null;
     this.childBtn.disabled = children.length === 0;
     this.childBtn.textContent = children.length > 1 ? `子级 ${children.length}` : '子级';
+    this.treeBtn.disabled = children.length === 0;
     const e = snapshot.element;
 
     this.tagEl.textContent = `<${e.tag}>`;
@@ -321,6 +335,7 @@ export class Panel {
     this.syncDock();
     this.renderTabs();
     this.renderPreview();
+    this.scheduleCrumbsScroll();
     if (this.settingsOpen) this.renderSettings();
   }
 
@@ -334,6 +349,7 @@ export class Panel {
     this.expandBtn.textContent = '展开';
     this.hideNotice();
     this.closeChildrenChooser();
+    this.exitTree();
   }
 
   showNotice(text: string): void {
@@ -493,6 +509,7 @@ export class Panel {
     this.settingsBtn.classList.toggle('is-active', this.settingsOpen);
     if (this.settingsOpen) {
       this.closeChildrenChooser();
+      this.exitTree();
       this.renderSettings();
     }
   }
@@ -504,6 +521,7 @@ export class Panel {
       this.el.classList.remove('is-settings');
       this.settingsBtn.classList.remove('is-active');
     }
+    this.exitTree();
     this.renderTabs();
     this.renderPreview();
   }
@@ -557,6 +575,103 @@ export class Panel {
     this.childrenBar.textContent = '';
   }
 
+  // -------------------------------------------------------------------------
+  // Descendant tree (for deeply nested markup)
+
+  private collectDescendants(rootEl: Element): { items: { el: Element; depth: number }[]; capped: boolean } {
+    const MAX = 400;
+    const items: { el: Element; depth: number }[] = [];
+    const stack: { el: Element; depth: number }[] = [];
+    const pushChildren = (parent: Element, depth: number): void => {
+      const kids = childElements(parent);
+      for (let i = kids.length - 1; i >= 0; i--) stack.push({ el: kids[i], depth });
+    };
+    pushChildren(rootEl, 0);
+    while (stack.length > 0) {
+      if (items.length >= MAX) return { items, capped: true };
+      const item = stack.pop();
+      if (!item) break;
+      items.push(item);
+      pushChildren(item.el, item.depth + 1);
+    }
+    return { items, capped: false };
+  }
+
+  private toggleTree(): void {
+    if (!this.element) return;
+    if (this.treeOpen) {
+      this.closeTreeView();
+      return;
+    }
+    if (childElements(this.element).length === 0) return;
+    if (this.settingsOpen) {
+      this.settingsOpen = false;
+      this.el.classList.remove('is-settings');
+      this.settingsBtn.classList.remove('is-active');
+    }
+    this.closeChildrenChooser();
+    this.treeOpen = true;
+    this.renderTree();
+    this.previewEl.classList.add('is-tree');
+    this.treeBtn.classList.add('is-active');
+    this.previewEl.scrollTop = 0;
+  }
+
+  private exitTree(): void {
+    if (!this.treeOpen) return;
+    this.treeOpen = false;
+    this.treeBtn.classList.remove('is-active');
+    this.previewEl.classList.remove('is-tree');
+  }
+
+  private closeTreeView(): void {
+    this.exitTree();
+    this.renderPreview();
+  }
+
+  private renderTree(): void {
+    this.treeEl.textContent = '';
+    const rootEl = this.element;
+    if (!rootEl) return;
+    const { items, capped } = this.collectDescendants(rootEl);
+
+    const head = h('div', 'pt-tree-head');
+    head.appendChild(h('span', 'pt-tree-title', `后代元素（${items.length}${capped ? '+' : ''}）`));
+    const closeBtn = h('button', 'pt-mini-btn pt-tree-close', '关闭');
+    closeBtn.type = 'button';
+    closeBtn.setAttribute('aria-label', '关闭后代元素列表');
+    closeBtn.addEventListener('click', () => this.closeTreeView());
+    head.appendChild(closeBtn);
+    this.treeEl.appendChild(head);
+
+    for (const item of items) {
+      const full = childChipLabel(item.el);
+      const row = h('button', 'pt-tree-row');
+      row.type = 'button';
+      row.setAttribute('title', full);
+      const indent = h('span', 'pt-tree-indent');
+      indent.style.width = `${Math.min(item.depth, 7) * 12}px`;
+      row.appendChild(indent);
+      row.appendChild(h('span', 'pt-tree-label', truncate(full, 120)));
+      row.addEventListener('click', () => this.deps.onAncestorSelect(item.el));
+      this.treeEl.appendChild(row);
+    }
+
+    if (capped) {
+      this.treeEl.appendChild(
+        h('div', 'pt-tree-note', '仅显示前 400 个后代；可以先用「子级」逐层进入，再查看更深的节点。'),
+      );
+    }
+  }
+
+  private scheduleCrumbsScroll(): void {
+    window.requestAnimationFrame(() => {
+      if (!this.isOpen()) return;
+      // Keep the current element visible even in very deep ancestor chains.
+      this.crumbsEl.scrollLeft = this.crumbsEl.scrollWidth;
+    });
+  }
+
   private renderTabs(): void {
     this.quickTab.classList.toggle('is-active', this.format === 'quick');
     this.textTab.classList.toggle('is-active', this.format === 'text');
@@ -576,6 +691,7 @@ export class Panel {
     this.previewEl.classList.toggle('is-quick', this.format === 'quick');
     this.previewEl.classList.toggle('is-text', this.format === 'text');
     this.previewEl.classList.toggle('is-json', this.format === 'json');
+    this.previewEl.classList.toggle('is-tree', this.treeOpen);
     if (this.format === 'quick') {
       this.renderQuick();
     } else {

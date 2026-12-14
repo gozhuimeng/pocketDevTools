@@ -404,6 +404,11 @@ export const UI_CSS = `
   pointer-events: auto;
   white-space: nowrap;
 }
+.pt-ui .pt-nav-btn.is-active {
+  background: #dbeafe;
+  border-color: #93c5fd;
+  color: #1e40af;
+}
 .pt-ui .pt-nav-btn:disabled {
   opacity: 0.38;
   color: #6b7280;
@@ -553,6 +558,69 @@ export const UI_CSS = `
   font-size: 11px;
   line-height: 1.4;
   color: #6b7280;
+}
+.pt-ui .pt-tree {
+  display: none;
+}
+.pt-ui .pt-preview.is-tree .pt-quick,
+.pt-ui .pt-preview.is-tree .pt-pre {
+  display: none;
+}
+.pt-ui .pt-preview.is-tree .pt-tree {
+  display: block;
+}
+.pt-ui .pt-tree-head {
+  display: flex;
+  align-items: center;
+  margin-bottom: 6px;
+  padding: 2px 0;
+}
+.pt-ui .pt-tree-title {
+  font-size: 12px;
+  color: #6b7280;
+}
+.pt-ui .pt-tree-close {
+  margin-left: auto;
+  height: 30px;
+}
+.pt-ui .pt-tree-row {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 34px;
+  padding: 3px 8px;
+  margin: 0 0 2px;
+  border-radius: 6px;
+  background: transparent;
+  text-align: left;
+  pointer-events: auto;
+}
+.pt-ui .pt-tree-row:active {
+  background: #eff6ff;
+}
+.pt-ui .pt-tree-indent {
+  flex: none;
+  height: 1px;
+}
+.pt-ui .pt-tree-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #111827;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pt-ui .pt-tree-note {
+  margin-top: 6px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #92400e;
+  background: #fef3c7;
+  border-radius: 6px;
+  padding: 6px 8px;
 }
 .pt-ui .pt-actions {
   flex: none;
