@@ -515,6 +515,44 @@ async function basicFlow() {
     await closePanel(page);
   });
 
+  await test('panel: breadcrumb/child strips support mouse drag and wheel on desktop', async () => {
+    await pickSelector(page, '.lead');
+    await page.locator('.pt-nav-btn').filter({ hasText: '父级' }).click();
+    await page.locator('.pt-nav-btn').filter({ hasText: /^子级/ }).click();
+    const bar = page.locator('.pt-children-bar');
+    await bar.waitFor({ state: 'visible' });
+    let metrics = await bar.evaluate((el) => ({ sl: el.scrollLeft, sw: el.scrollWidth, cw: el.clientWidth }));
+    assert.ok(metrics.sw > metrics.cw, `child strip must overflow: ${JSON.stringify(metrics)}`);
+    await bar.evaluate((el) => { el.scrollLeft = 0; });
+    const bb = await bar.boundingBox();
+    const cy = bb.y + bb.height / 2;
+
+    // Mouse drag pans horizontally and must not activate a child chip
+    await page.mouse.move(bb.x + bb.width - 40, cy);
+    await page.mouse.down();
+    await page.mouse.move(bb.x + bb.width - 170, cy, { steps: 8 });
+    await page.mouse.up();
+    await page.waitForTimeout(80);
+    metrics = await bar.evaluate((el) => ({ sl: el.scrollLeft }));
+    assert.ok(metrics.sl > 40, `mouse drag panned the strip: ${metrics.sl}`);
+    assert.equal((await page.locator('.pt-selector').textContent()).trim(), '#card', 'drag must not select a chip');
+
+    // Wheel over the strip pans it horizontally
+    const beforeWheel = await bar.evaluate((el) => el.scrollLeft);
+    const bb2 = await bar.boundingBox();
+    await page.mouse.move(bb2.x + bb2.width / 2, bb2.y + bb2.height / 2);
+    await page.mouse.wheel(0, 120);
+    await page.waitForTimeout(80);
+    const afterWheel = await bar.evaluate((el) => el.scrollLeft);
+    assert.ok(afterWheel > beforeWheel, `wheel panned the strip: ${beforeWheel} -> ${afterWheel}`);
+
+    // A normal click after panning still works
+    await bar.locator('.pt-child-chip').filter({ hasText: '取消' }).click();
+    assert.equal((await page.locator('.pt-tag').textContent()).trim(), '<button>');
+    assert.equal((await page.locator('.pt-selector').textContent()).trim(), '[data-testid="cancel-btn"]');
+    await closePanel(page);
+  });
+
   await test('quick tab: id/name/data-*/aria-label rows, long class ellipsis with full copy', async () => {
     await pickSelector(page, '#quick-attrs');
     assert.equal((await page.locator('.pt-tab.is-active').textContent()).trim(), '快捷', 'panel reopens on quick tab');

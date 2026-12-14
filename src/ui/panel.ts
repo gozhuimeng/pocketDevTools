@@ -281,8 +281,97 @@ export class Panel {
     this.handleEl.addEventListener('pointermove', this.onHandlePointerMove);
     this.handleEl.addEventListener('pointerup', this.onHandlePointerUp);
     this.handleEl.addEventListener('pointercancel', this.onHandlePointerCancel);
+    this.enableHorizontalPan(this.crumbsEl);
+    this.enableHorizontalPan(this.childrenBar);
     window.addEventListener('resize', this.onWindowResize, { passive: true });
     window.addEventListener('orientationchange', this.onWindowResize, { passive: true });
+  }
+
+  /**
+   * Native horizontal touch swiping works on mobile; desktop mice cannot drag
+   * an overflow-x strip, so add mouse drag-to-pan plus wheel translation.
+   * Clicks are preserved unless the pointer actually moved.
+   */
+  private enableHorizontalPan(el: HTMLElement): void {
+    let down = false;
+    let dragging = false;
+    let pointerId: number | null = null;
+    let startX = 0;
+    let startLeft = 0;
+    let suppressClick = false;
+    const canScroll = () => el.scrollWidth > el.clientWidth + 1;
+
+    el.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'mouse' || e.button !== 0 || !canScroll()) return;
+      down = true;
+      dragging = false;
+      pointerId = e.pointerId;
+      startX = e.clientX;
+      startLeft = el.scrollLeft;
+      suppressClick = false;
+    });
+
+    el.addEventListener('pointermove', (e) => {
+      if (!down || e.pointerId !== pointerId) return;
+      const dx = e.clientX - startX;
+      if (!dragging) {
+        if (Math.abs(dx) < 6) return;
+        dragging = true;
+        el.classList.add('is-panning');
+        try {
+          el.setPointerCapture(e.pointerId);
+        } catch {
+          /* ignore */
+        }
+      }
+      e.preventDefault();
+      el.scrollLeft = startLeft - dx;
+    });
+
+    const endPan = (e: PointerEvent): void => {
+      if (!down || e.pointerId !== pointerId) return;
+      if (dragging) {
+        suppressClick = true;
+        window.setTimeout(() => {
+          suppressClick = false;
+        }, 350);
+      }
+      down = false;
+      dragging = false;
+      pointerId = null;
+      el.classList.remove('is-panning');
+      try {
+        el.releasePointerCapture(e.pointerId);
+      } catch {
+        /* ignore */
+      }
+    };
+    el.addEventListener('pointerup', endPan);
+    el.addEventListener('pointercancel', endPan);
+
+    el.addEventListener(
+      'click',
+      (e) => {
+        if (!suppressClick) return;
+        suppressClick = false;
+        e.preventDefault();
+        e.stopPropagation();
+      },
+      true,
+    );
+
+    el.addEventListener(
+      'wheel',
+      (e) => {
+        if (!canScroll()) return;
+        const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+        if (delta === 0) return;
+        e.preventDefault();
+        const max = el.scrollWidth - el.clientWidth;
+        el.scrollLeft = Math.max(0, Math.min(max, el.scrollLeft + delta));
+      },
+      { passive: false },
+    );
   }
 
   isOpen(): boolean {

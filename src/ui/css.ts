@@ -388,6 +388,10 @@ export const UI_CSS = `
   padding: 0;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
+  cursor: grab;
+}
+.pt-ui .pt-crumbs.is-panning {
+  cursor: grabbing;
 }
 .pt-ui .pt-nav-btn {
   flex: none;
@@ -672,6 +676,10 @@ export const UI_CSS = `
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
+  cursor: grab;
+}
+.pt-ui .pt-children-bar.is-panning {
+  cursor: grabbing;
 }
 .pt-ui .pt-children-bar::-webkit-scrollbar {
   display: none;
