@@ -15,7 +15,7 @@ const banner = `// ==UserScript==
 // @version      ${pkg.version}
 // @description  Mobile element inspector: tap an element to highlight it and copy its tag, unique selector, size, box model and key computed styles as text or JSON.
 // @description:zh-CN  移动端元素检查器：点选页面元素，高亮并复制标签、唯一选择器、尺寸、盒模型与关键计算样式（文本 / JSON）。
-// @author       pocket-devtools
+// @author       Zephyr.M.
 // @license      MIT
 // @match        *://*/*
 // @run-at       document-idle
