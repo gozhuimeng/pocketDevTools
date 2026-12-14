@@ -324,22 +324,11 @@ async function basicFlow() {
     box = await panel.boundingBox();
     assert.ok(Math.abs(box.height - Math.round(vh * 0.92)) <= 2, `max clamp ${box.height}`);
 
-    // Drag far below the bottom -> clamps to the minimum
+    // Custom mid height: from 92% drag down by 336px to reach 440px
     hb2 = await handle.boundingBox();
     await page.mouse.move(hb2.x + hb2.width / 2, hb2.y + hb2.height / 2);
     await page.mouse.down();
-    await page.mouse.move(hb2.x + hb2.width / 2, vh - 5, { steps: 8 });
-    await page.mouse.up();
-    box = await panel.boundingBox();
-    assert.ok(box.height >= 280 && box.height <= 282, `min clamp ${box.height}`);
-    const previewBox = await page.locator('.pt-preview').boundingBox();
-    assert.ok(previewBox.height >= 40, `preview still visible at min height: ${previewBox.height}`);
-
-    // Custom mid height
-    hb2 = await handle.boundingBox();
-    await page.mouse.move(hb2.x + hb2.width / 2, hb2.y + hb2.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(hb2.x + hb2.width / 2, hb2.y + hb2.height / 2 - 160, { steps: 6 });
+    await page.mouse.move(hb2.x + hb2.width / 2, hb2.y + hb2.height / 2 + 336, { steps: 8 });
     await page.mouse.up();
     const custom = (await panel.boundingBox()).height;
     assert.ok(custom >= 438 && custom <= 442, `custom height ${custom}`);
@@ -373,6 +362,62 @@ async function basicFlow() {
   await test('panel close restores the floating button', async () => {
     await closePanel(page);
     await page.locator('.pt-fab.is-visible').waitFor({ state: 'visible' });
+  });
+
+  await test('panel: dragging into the snap zone snaps to min; dragging below threshold closes it', async () => {
+    const vh = VIEW.height;
+    const storedBefore = JSON.parse(await page.evaluate(() => window.__gmStore['pocket-devtools:settings']));
+    const savedRatio = storedBefore.panelRatio;
+    await pickSelector(page, '#submit-btn');
+    const panel = page.locator('.pt-panel');
+    let box = await panel.boundingBox();
+    assert.ok(Math.abs(box.height - Math.round(savedRatio * vh)) <= 2, `reopened at saved height ${box.height}`);
+    const handle = page.locator('.pt-resize-handle');
+    let hb = await handle.boundingBox();
+    const cx = hb.x + hb.width / 2;
+
+    // Drag to 210px tall: below the 280px minimum but above the dismiss
+    // threshold (~135px) -> snaps back to the minimum and stays open.
+    const startY = hb.y + hb.height / 2;
+    await page.mouse.move(cx, startY);
+    await page.mouse.down();
+    await page.mouse.move(cx, startY + (box.height - 210), { steps: 8 });
+    assert.equal(
+      await handle.evaluate((el) => el.classList.contains('is-dismissing')),
+      false,
+      'no dismiss hint inside the snap zone',
+    );
+    await page.mouse.up();
+    box = await panel.boundingBox();
+    assert.ok(box.height >= 279 && box.height <= 281, `snapped to min height ${box.height}`);
+    assert.equal(await panel.evaluate((el) => el.classList.contains('is-open')), true);
+    let stored = JSON.parse(await page.evaluate(() => window.__gmStore['pocket-devtools:settings']));
+    assert.ok(Math.abs(stored.panelRatio - 280 / vh) < 0.01, `min ratio saved ${stored.panelRatio}`);
+    const previewBox = await page.locator('.pt-preview').boundingBox();
+    assert.ok(previewBox.height >= 40, `preview still visible at min height: ${previewBox.height}`);
+
+    // Drag far below the threshold -> red hint during drag, close on release.
+    hb = await handle.boundingBox();
+    await page.mouse.move(cx, hb.y + hb.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(cx, vh - 5, { steps: 10 });
+    assert.equal(
+      await handle.evaluate((el) => el.classList.contains('is-dismissing')),
+      true,
+      'dismiss hint active below threshold',
+    );
+    await page.mouse.up();
+    await page.locator('.pt-panel.is-open').waitFor({ state: 'hidden', timeout: 2000 });
+    assert.equal(await page.locator('.pt-hl.is-visible').count(), 0, 'highlight hidden after dismiss');
+    await page.locator('.pt-fab.is-visible').waitFor({ state: 'visible' });
+    stored = JSON.parse(await page.evaluate(() => window.__gmStore['pocket-devtools:settings']));
+    assert.ok(Math.abs(stored.panelRatio - 280 / vh) < 0.01, 'dismiss must not overwrite the saved ratio');
+
+    // Selecting again reopens at the saved height.
+    await pickSelector(page, '#submit-btn');
+    box = await panel.boundingBox();
+    assert.ok(box.height >= 279 && box.height <= 281, `reopened at saved height ${box.height}`);
+    await closePanel(page);
   });
 
   await test('selector generation: data-testid, dynamic classes, escaped Tailwind class', async () => {
@@ -674,6 +719,24 @@ async function touchFlow() {
     await page.locator('.pt-overlay.is-active').waitFor({ state: 'detached', timeout: 2000 }).catch(() => {});
     assert.equal(await page.locator('.pt-overlay.is-active').count(), 0);
     await page.locator('.pt-fab.is-visible').waitFor({ state: 'visible' });
+  });
+
+  await test('touch: pulling the drawer handle far down closes and exits', async () => {
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const fabBox = await page.locator('.pt-fab').boundingBox();
+    await page.touchscreen.tap(fabBox.x + 23, fabBox.y + 23);
+    await page.locator('.pt-overlay.is-active').waitFor({ state: 'visible' });
+    const target = await pageCenter(page, '#submit-btn');
+    await page.touchscreen.tap(target.x, target.y);
+    await page.locator('.pt-panel.is-open').waitFor({ state: 'visible' });
+    const handleBox = await page.locator('.pt-resize-handle').boundingBox();
+    const cx = handleBox.x + handleBox.width / 2;
+    await touchDrag(cx, handleBox.y + handleBox.height / 2, cx, VIEW.height - 6, 10);
+    await page.locator('.pt-panel.is-open').waitFor({ state: 'hidden', timeout: 2000 });
+    assert.equal(await page.locator('.pt-hl.is-visible').count(), 0, 'highlight hidden after touch dismiss');
+    await page.locator('.pt-fab.is-visible').waitFor({ state: 'visible' });
+    assert.equal(await page.evaluate(() => window.scrollY), 0, 'dragging the handle must not scroll the page');
+    assert.equal(await page.evaluate(() => window.__pageClicks.length), 0, 'no page clicks leaked');
   });
 
   await test('touch: no runtime errors', async () => {

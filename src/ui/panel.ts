@@ -53,6 +53,7 @@ export class Panel {
   private dragPointerId: number | null = null;
   private dragStartY = 0;
   private dragStartHeight = 0;
+  private dragCurrentPx = 0;
 
   constructor(deps: PanelDeps) {
     this.deps = deps;
@@ -253,6 +254,11 @@ export class Panel {
     return Math.round(this.viewportHeight() * 0.92);
   }
 
+  /** Dragging the handle below this height and releasing closes the panel. */
+  private dismissThresholdPx(): number {
+    return Math.max(72, Math.min(140, Math.round(this.viewportHeight() * 0.16)));
+  }
+
   private setHeightPx(px: number): void {
     const h = Math.round(clamp(px, this.minPanelPx(), this.maxPanelPx()));
     this.el.style.height = `${h}px`;
@@ -281,6 +287,7 @@ export class Panel {
     }
     this.dragStartY = e.clientY;
     this.dragStartHeight = this.el.getBoundingClientRect().height || this.ratio * this.viewportHeight();
+    this.dragCurrentPx = this.dragStartHeight;
     if (this.expanded) {
       this.expanded = false;
       this.el.classList.remove('is-expanded');
@@ -294,7 +301,12 @@ export class Panel {
     e.preventDefault();
     e.stopPropagation();
     const dy = this.dragStartY - e.clientY;
-    this.setHeightPx(this.dragStartHeight + dy);
+    // Follow the finger all the way down (below the normal minimum) so the
+    // user can "pull the drawer away" to dismiss it.
+    const px = Math.min(this.maxPanelPx(), Math.max(0, this.dragStartHeight + dy));
+    this.dragCurrentPx = px;
+    this.el.style.height = `${Math.round(px)}px`;
+    this.handleEl.classList.toggle('is-dismissing', px < this.dismissThresholdPx());
   };
 
   private finishHandleDrag(e: PointerEvent, commit: boolean): void {
@@ -308,10 +320,19 @@ export class Panel {
     }
     this.dragPointerId = null;
     this.handleEl.classList.remove('is-resizing');
+    this.handleEl.classList.remove('is-dismissing');
     const vh = this.viewportHeight();
-    const px = this.el.getBoundingClientRect().height || this.dragStartHeight;
+    const px = this.dragCurrentPx;
+    if (commit && px < this.dismissThresholdPx()) {
+      // Pulled down far enough: close the panel and exit selection.
+      this.deps.onClose();
+      return;
+    }
     if (commit) {
-      this.ratio = clamp(px / vh, 0.2, 0.95);
+      // Snap to the allowed range first so the persisted ratio matches the
+      // height the panel actually settles at.
+      const settled = clamp(px, this.minPanelPx(), this.maxPanelPx());
+      this.ratio = clamp(settled / vh, 0.2, 0.95);
       this.deps.onPanelRatioChange(this.ratio);
     }
     this.applyHeight();

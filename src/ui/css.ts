@@ -250,6 +250,9 @@ export const UI_CSS = `
 .pt-ui .pt-resize-handle.is-resizing .pt-grabber {
   background: #2563eb;
 }
+.pt-ui .pt-resize-handle.is-dismissing .pt-grabber {
+  background: #ef4444;
+}
 .pt-ui .pt-title-row {
   display: flex;
   align-items: center;
