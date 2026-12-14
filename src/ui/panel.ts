@@ -30,6 +30,23 @@ function childElements(el: Element): Element[] {
   return [];
 }
 
+/**
+ * Serialize the element's own tags only: opening tag with every attribute,
+ * direct text nodes, closing tag. Child elements are intentionally omitted.
+ */
+function shallowOuterHtml(el: Element): string {
+  const clone = el.cloneNode(false) as Element;
+  const texts: string[] = [];
+  for (const node of Array.from(el.childNodes)) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      const text = (node.textContent || '').replace(/\s+/g, ' ').trim();
+      if (text) texts.push(text);
+    }
+  }
+  if (texts.length > 0) clone.textContent = texts.join(' ');
+  return clone.outerHTML;
+}
+
 /** Label for a child candidate: selector-ish name plus a short text hint. */
 function childChipLabel(child: Element): string {
   let label = crumbLabel(child);
@@ -572,7 +589,11 @@ export class Panel {
     const el = this.element;
     const snap = this.snapshot;
     if (!el || !snap) return;
-    const fields: { key: string; value: string }[] = [{ key: 'tag', value: el.localName }];
+    const hasChildren = childElements(el).length > 0;
+    const fields: { key: string; value: string; note?: string }[] = [
+      { key: 'tag', value: el.localName },
+      { key: 'tagHtml', value: shallowOuterHtml(el), note: hasChildren ? '含子标签' : undefined },
+    ];
     for (const attr of QUICK_ATTRS) {
       const value = el.getAttribute(attr);
       if (value !== null && value.trim() !== '') fields.push({ key: attr, value });
@@ -584,10 +605,12 @@ export class Panel {
       row.type = 'button';
       row.setAttribute('data-pt-key', field.key);
       row.setAttribute('title', field.value);
-      row.appendChild(h('span', 'pt-quick-key', field.key));
+      const label = field.key === 'tagHtml' ? '完整标签' : field.key;
+      row.appendChild(h('span', 'pt-quick-key', label));
       row.appendChild(h('span', 'pt-quick-val', field.value));
+      if (field.note) row.appendChild(h('span', 'pt-quick-note', field.note));
       row.appendChild(h('span', 'pt-quick-copy', '复制'));
-      row.addEventListener('click', () => this.doCopy(field.value, `已复制 ${field.key}`));
+      row.addEventListener('click', () => this.doCopy(field.value, `已复制 ${label}`));
       this.quickEl.appendChild(row);
     }
   }

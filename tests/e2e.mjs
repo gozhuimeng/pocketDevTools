@@ -242,15 +242,25 @@ async function basicFlow() {
     assert.equal((await page.locator('.pt-actions .pt-btn--primary').textContent()).trim(), '复制完整文本');
     const rows = page.locator('.pt-quick-item');
     const keys = await rows.evaluateAll((els) => els.map((el) => el.getAttribute('data-pt-key')));
-    assert.deepEqual(keys, ['tag', 'id', 'class', 'type', 'text']);
+    assert.deepEqual(keys, ['tag', 'tagHtml', 'id', 'class', 'type', 'text']);
     const values = await rows.evaluateAll((els) => els.map((el) => el.querySelector('.pt-quick-val').textContent));
-    assert.deepEqual(values, ['button', 'submit-btn', 'btn btn-primary', 'button', '提交订单']);
+    assert.deepEqual(values, [
+      'button',
+      '<button id="submit-btn" class="btn btn-primary" type="button">提交订单</button>',
+      'submit-btn',
+      'btn btn-primary',
+      'button',
+      '提交订单',
+    ]);
+    assert.equal(await page.locator('.pt-quick-item[data-pt-key="tagHtml"] .pt-quick-key').textContent(), '完整标签');
+    assert.equal(await page.locator('.pt-quick-item[data-pt-key="tagHtml"] .pt-quick-note').count(), 0, 'leaf element has no child-tag badge');
 
     const copyRow = async (key) => {
       await page.locator(`.pt-quick-item[data-pt-key="${key}"]`).click();
       return page.evaluate(() => window.__gmClipboard);
     };
     assert.equal(await copyRow('tag'), 'button');
+    assert.equal(await copyRow('tagHtml'), '<button id="submit-btn" class="btn btn-primary" type="button">提交订单</button>');
     assert.equal(await copyRow('id'), 'submit-btn');
     assert.equal(await copyRow('class'), 'btn btn-primary');
     assert.equal(await copyRow('text'), '提交订单');
@@ -474,7 +484,7 @@ async function basicFlow() {
     await pickSelector(page, '#quick-attrs');
     assert.equal((await page.locator('.pt-tab.is-active').textContent()).trim(), '快捷');
     const keys = await page.locator('.pt-quick-item').evaluateAll((els) => els.map((el) => el.getAttribute('data-pt-key')));
-    assert.deepEqual(keys, ['tag', 'id', 'name', 'class', 'data-testid', 'data-id', 'aria-label', 'placeholder', 'title', 'role', 'text'], 'only present attributes are listed');
+    assert.deepEqual(keys, ['tag', 'tagHtml', 'id', 'name', 'class', 'data-testid', 'data-id', 'aria-label', 'placeholder', 'title', 'role', 'text'], 'only present attributes are listed');
     const expectedClass = 'flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium shadow-sm';
     const copyRow = async (key) => {
       await page.locator(`.pt-quick-item[data-pt-key="${key}"]`).click();
@@ -485,6 +495,8 @@ async function basicFlow() {
     assert.equal(await copyRow('data-testid'), 'quick-target');
     assert.equal(await copyRow('aria-label'), '快速字段目标');
     assert.equal(await copyRow('class'), expectedClass, 'long class value copies in full');
+    assert.equal(await copyRow('tagHtml'), `<div id="quick-attrs" class="${expectedClass}" data-testid="quick-target" data-id="q-1" aria-label="快速字段目标" name="quickName" title="提示文字" placeholder="占位符" role="group">快速字段</div>`);
+    assert.equal(await page.locator('.pt-quick-item[data-pt-key="tagHtml"] .pt-quick-note').count(), 0, 'text-only element has no child-tag badge');
     assert.equal(await copyRow('tag'), 'div');
     // The long class is visually truncated (ellipsis), not overflowing
     const classVal = page.locator('.pt-quick-item[data-pt-key="class"] .pt-quick-val');
@@ -503,6 +515,29 @@ async function basicFlow() {
     const fullText = await preText(page);
     assert.ok(fullText.includes('selector: #quick-attrs  (unique)'), 'full text output still available');
     assert.ok(fullText.includes('html: <div id="quick-attrs"'), 'html snippet carries attributes');
+    await closePanel(page);
+  });
+
+  await test('quick tab: 完整标签 copies own tag + direct text, marks child tags without copying them', async () => {
+    await pickSelector(page, '.lead');
+    await page.locator('.pt-nav-btn').filter({ hasText: '父级' }).click();
+    const tagRow = page.locator('.pt-quick-item[data-pt-key="tagHtml"]');
+    assert.equal(await tagRow.locator('.pt-quick-key').textContent(), '完整标签');
+    assert.equal(await tagRow.locator('.pt-quick-note').textContent(), '含子标签', 'child elements are marked');
+    await tagRow.click();
+    let copied = await page.evaluate(() => window.__gmClipboard);
+    assert.equal(copied, '<div id="card" class="card"></div>', 'child tags are not copied');
+    assert.ok(!copied.includes('<h2') && !copied.includes('<button'), 'no descendant markup in the copied tag');
+    await closePanel(page);
+
+    // Empty attribute values are preserved, and direct text is kept
+    await pickSelector(page, '#empty-class');
+    const row2 = page.locator('.pt-quick-item[data-pt-key="tagHtml"]');
+    assert.equal(await row2.locator('.pt-quick-val').textContent(), '<div id="empty-class" class="">模型</div>');
+    assert.equal(await row2.locator('.pt-quick-note').count(), 0, 'no badge for a leaf element');
+    await row2.click();
+    copied = await page.evaluate(() => window.__gmClipboard);
+    assert.equal(copied, '<div id="empty-class" class="">模型</div>');
     await closePanel(page);
   });
 
@@ -1159,6 +1194,10 @@ async function narrowFlow() {
     const dockBtn = page.locator('.pt-title-row .pt-icon-btn[aria-label="面板移到顶部"]');
     const db = await dockBtn.boundingBox();
     assert.ok(db.x >= 0 && db.x + db.width <= 320, 'dock toggle visible on narrow screens');
+    const tagHtmlRow = page.locator('.pt-quick-item[data-pt-key="tagHtml"]');
+    const rowMetrics = await tagHtmlRow.evaluate((el) => ({ sw: el.scrollWidth, cw: el.clientWidth }));
+    assert.ok(rowMetrics.sw <= rowMetrics.cw + 1, `tagHtml row fits on narrow screens: ${JSON.stringify(rowMetrics)}`);
+    assert.ok(await tagHtmlRow.locator('.pt-quick-note').isVisible(), '含子标签 badge visible on narrow screens');
     // Panel default height (55% of 640 = 352px) leaves a usable preview
     const panelBox = await page.locator('.pt-panel').boundingBox();
     assert.ok(Math.abs(panelBox.height - 352) <= 2, `panel height ${panelBox.height}`);

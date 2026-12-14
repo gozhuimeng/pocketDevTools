@@ -536,6 +536,17 @@ export const UI_CSS = `
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.pt-ui .pt-quick-note {
+  flex: none;
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
 .pt-ui .pt-quick-copy {
   flex: none;
   margin-left: 8px;
