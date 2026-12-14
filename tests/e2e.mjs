@@ -207,8 +207,8 @@ async function basicFlow() {
     await fab.click();
     await page.locator('.pt-overlay.is-active').waitFor({ state: 'visible' });
     assert.equal(await fab.isVisible(), false);
-    const hint = await page.locator('.pt-hint-text').textContent();
-    assert.ok(hint.includes('滚动'), `hint=${hint}`);
+    const hint = (await page.locator('.pt-hint-text').textContent()).trim();
+    assert.equal(hint, '点击选择元素');
   });
 
   await test('picking a button highlights it and does not trigger the page', async () => {

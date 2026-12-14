@@ -83,7 +83,7 @@ export class Picker {
     this.deps = deps;
     this.overlay = h('div', 'pt-overlay');
     const hint = h('div', 'pt-hint');
-    this.hintText = h('span', 'pt-hint-text', '轻点选择元素 · 滑动滚动');
+    this.hintText = h('span', 'pt-hint-text', '轻点选择元素');
     this.exitBtn = h('button', 'pt-hint-exit', '退出');
     this.exitBtn.type = 'button';
     hint.appendChild(this.hintText);
@@ -138,7 +138,7 @@ export class Picker {
     this.chain = [];
     const coarse =
       typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
-    this.hintText.textContent = coarse ? '轻点选择元素 · 滑动滚动' : '点击选择元素 · 滚轮滚动';
+    this.hintText.textContent = coarse ? '轻点选择元素' : '点击选择元素';
     this.overlay.classList.add('is-active');
   }
 
