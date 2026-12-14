@@ -364,10 +364,7 @@ export class Panel {
     return Math.round(this.viewportHeight() * 0.92);
   }
 
-  /** Dragging the handle below this height and releasing closes the panel. */
-  private dismissThresholdPx(): number {
-    return Math.max(72, Math.min(140, Math.round(this.viewportHeight() * 0.16)));
-  }
+
 
   private setHeightPx(px: number): void {
     const h = Math.round(clamp(px, this.minPanelPx(), this.maxPanelPx()));
@@ -417,7 +414,9 @@ export class Panel {
     const px = Math.min(this.maxPanelPx(), Math.max(0, this.dragStartHeight + dy));
     this.dragCurrentPx = px;
     this.el.style.height = `${Math.round(px)}px`;
-    this.handleEl.classList.toggle('is-dismissing', px < this.dismissThresholdPx());
+    // No snap-back zone: anything below the minimum height means "release to
+    // close", so the panel never comes to rest in a clipped, unusable state.
+    this.handleEl.classList.toggle('is-dismissing', px < this.minPanelPx());
   };
 
   private finishHandleDrag(e: PointerEvent, commit: boolean): void {
@@ -434,14 +433,14 @@ export class Panel {
     this.handleEl.classList.remove('is-dismissing');
     const vh = this.viewportHeight();
     const px = this.dragCurrentPx;
-    if (commit && px < this.dismissThresholdPx()) {
-      // Pulled down far enough: close the panel and exit selection.
+    if (commit && px < this.minPanelPx()) {
+      // Dragged below the minimum: close the panel and exit selection.
       this.deps.onClose();
       return;
     }
     if (commit) {
-      // Snap to the allowed range first so the persisted ratio matches the
-      // height the panel actually settles at.
+      // Only heights that fit all chrome can be saved; this also normalizes
+      // rounding at the minimum boundary.
       const settled = clamp(px, this.minPanelPx(), this.maxPanelPx());
       this.ratio = clamp(settled / vh, 0.2, 0.95);
       this.deps.onPanelRatioChange(this.ratio);

@@ -506,7 +506,7 @@ async function basicFlow() {
     await closePanel(page);
   });
 
-  await test('panel: dragging into the snap zone snaps to min; dragging below threshold closes it', async () => {
+  await test('panel: above the minimum stays open; below the minimum closes (no snap zone)', async () => {
     const vh = VIEW.height;
     const storedBefore = JSON.parse(await page.evaluate(() => window.__gmStore['pocket-devtools:settings']));
     const savedRatio = storedBefore.panelRatio;
@@ -517,53 +517,56 @@ async function basicFlow() {
     const handle = page.locator('.pt-resize-handle');
     let hb = await handle.boundingBox();
     const cx = hb.x + hb.width / 2;
-
-    // Drag to 210px tall: below the minimum but above the dismiss
-    // threshold (~135px) -> snaps back to the minimum and stays open.
     const startY = hb.y + hb.height / 2;
+
+    // Drag to MIN_PANEL + 5: still a valid resting height, no dismiss hint.
+    const validHeight = MIN_PANEL + 5;
     await page.mouse.move(cx, startY);
     await page.mouse.down();
-    await page.mouse.move(cx, startY + (box.height - 210), { steps: 8 });
+    await page.mouse.move(cx, startY + (box.height - validHeight), { steps: 8 });
     assert.equal(
       await handle.evaluate((el) => el.classList.contains('is-dismissing')),
       false,
-      'no dismiss hint inside the snap zone',
+      'no dismiss hint at or above the minimum',
     );
     await page.mouse.up();
     box = await panel.boundingBox();
-    assert.ok(Math.abs(box.height - MIN_PANEL) <= 2, `snapped to min height ${box.height}`);
+    assert.ok(Math.abs(box.height - validHeight) <= 2, `valid height kept: ${box.height}`);
     assert.equal(await panel.evaluate((el) => el.classList.contains('is-open')), true);
     let stored = JSON.parse(await page.evaluate(() => window.__gmStore['pocket-devtools:settings']));
-    assert.ok(Math.abs(stored.panelRatio - MIN_PANEL / vh) < 0.01, `min ratio saved ${stored.panelRatio}`);
+    assert.ok(Math.abs(stored.panelRatio - validHeight / vh) < 0.01, `saved ratio ${stored.panelRatio}`);
     const previewBox = await page.locator('.pt-preview').boundingBox();
     assert.ok(previewBox.height >= 40, `preview still visible at min height: ${previewBox.height}`);
 
-    // Drag far below the threshold -> red hint during drag, close on release.
+    // Below the minimum there is no snap-back: the handle turns red and
+    // releasing closes the panel immediately.
     hb = await handle.boundingBox();
     await page.mouse.move(cx, hb.y + hb.height / 2);
     await page.mouse.down();
-    await page.mouse.move(cx, vh - 5, { steps: 10 });
+    await page.mouse.move(cx, hb.y + hb.height / 2 + (validHeight - 250), { steps: 8 });
     assert.equal(
       await handle.evaluate((el) => el.classList.contains('is-dismissing')),
       true,
-      'dismiss hint active below threshold',
+      'dismiss hint active below the minimum',
     );
     await page.mouse.up();
     await page.locator('.pt-panel.is-open').waitFor({ state: 'hidden', timeout: 2000 });
     assert.equal(await page.locator('.pt-hl.is-visible').count(), 0, 'highlight hidden after dismiss');
     await page.locator('.pt-fab.is-visible').waitFor({ state: 'visible' });
     stored = JSON.parse(await page.evaluate(() => window.__gmStore['pocket-devtools:settings']));
-    assert.ok(Math.abs(stored.panelRatio - MIN_PANEL / vh) < 0.01, 'dismiss must not overwrite the saved ratio');
+    assert.ok(Math.abs(stored.panelRatio - validHeight / vh) < 0.01, 'dismiss must not overwrite the saved ratio');
 
     // Selecting again reopens at the saved height.
     await pickSelector(page, '#submit-btn');
     box = await panel.boundingBox();
-    assert.ok(Math.abs(box.height - MIN_PANEL) <= 2, `reopened at saved height ${box.height}`);
+    assert.ok(Math.abs(box.height - validHeight) <= 2, `reopened at saved height ${box.height}`);
     await closePanel(page);
   });
 
   await test('panel: dock toggle moves the drawer to the top so the footer stays visible', async () => {
     const vh = VIEW.height;
+    const storedBase = JSON.parse(await page.evaluate(() => window.__gmStore['pocket-devtools:settings']));
+    const baseHeight = Math.round(storedBase.panelRatio * vh);
     const panel = page.locator('.pt-panel');
     await pickSelector(page, '#submit-btn');
     await switchTo(page, '快捷');
@@ -574,7 +577,7 @@ async function basicFlow() {
     await page.locator('.pt-panel.is-docked-top').waitFor({ state: 'visible' });
     let box = await panel.boundingBox();
     assert.ok(Math.abs(box.y) <= 1, `panel attached to top: y=${box.y}`);
-    assert.ok(Math.abs(box.height - MIN_PANEL) <= 2, `keeps saved height: ${box.height}`);
+    assert.ok(Math.abs(box.height - baseHeight) <= 2, `keeps saved height: ${box.height}`);
 
     // Footer is reachable / visible below the top-docked panel
     const footerY = await page.evaluate(() => document.querySelector('footer').getBoundingClientRect().y);
@@ -609,7 +612,7 @@ async function basicFlow() {
     await page.mouse.move(cx, cy + 80, { steps: 6 });
     await page.mouse.up();
     box = await panel.boundingBox();
-    assert.ok(Math.abs(box.y) <= 1 && Math.abs(box.height - (MIN_PANEL + 80)) <= 2, `top dock grew downward: ${JSON.stringify(box)}`);
+    assert.ok(Math.abs(box.y) <= 1 && Math.abs(box.height - (baseHeight + 80)) <= 2, `top dock grew downward: ${JSON.stringify(box)}`);
     hb = await handle.boundingBox();
     await page.mouse.move(cx, hb.y + hb.height / 2);
     await page.mouse.down();
@@ -618,13 +621,13 @@ async function basicFlow() {
     await page.locator('.pt-panel.is-open').waitFor({ state: 'hidden', timeout: 2000 });
     await page.locator('.pt-fab.is-visible').waitFor({ state: 'visible' });
     stored = JSON.parse(await page.evaluate(() => window.__gmStore['pocket-devtools:settings']));
-    assert.ok(Math.abs(stored.panelRatio - (MIN_PANEL + 80) / vh) < 0.01, 'dismissing a top-docked panel keeps the saved height');
+    assert.ok(Math.abs(stored.panelRatio - (baseHeight + 80) / vh) < 0.01, 'dismissing a top-docked panel keeps the saved height');
 
     // Reopen: dock position and height persist
     await pickSelector(page, '#submit-btn');
     assert.equal(await page.locator('.pt-panel.is-docked-top').count(), 1);
     box = await panel.boundingBox();
-    assert.ok(Math.abs(box.height - (MIN_PANEL + 80)) <= 2, `reopened at saved height: ${box.height}`);
+    assert.ok(Math.abs(box.height - (baseHeight + 80)) <= 2, `reopened at saved height: ${box.height}`);
     // reset dock to bottom for the tests that follow
     await page.locator('.pt-title-row .pt-icon-btn[aria-label="面板移到底部"]').click();
     await closePanel(page);
