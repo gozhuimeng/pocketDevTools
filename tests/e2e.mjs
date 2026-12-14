@@ -295,6 +295,81 @@ async function basicFlow() {
     assert.ok(current.includes('div#card'));
   });
 
+  await test('panel: drag handle resizes the drawer, clamps, persists and expand toggle works', async () => {
+    const panel = page.locator('.pt-panel');
+    const vh = VIEW.height;
+    let box = await panel.boundingBox();
+    assert.ok(Math.abs(box.height - Math.round(vh * 0.55)) <= 1, `default height ${box.height}`);
+    const handle = page.locator('.pt-resize-handle');
+    const hb = await handle.boundingBox();
+    assert.ok(hb.height >= 20, 'handle has a comfortable hit area');
+
+    // Drag up 120px -> taller
+    await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2 - 120, { steps: 6 });
+    await page.mouse.up();
+    box = await panel.boundingBox();
+    const expected = Math.round(vh * 0.55) + 120;
+    assert.ok(Math.abs(box.height - expected) <= 2, `resized height ${box.height} vs ${expected}`);
+    let stored = JSON.parse(await page.evaluate(() => window.__gmStore['pocket-devtools:settings']));
+    assert.ok(Math.abs(stored.panelRatio - expected / vh) < 0.01, `stored ratio ${stored.panelRatio}`);
+
+    // Drag far beyond the top -> clamps to 92% of viewport
+    let hb2 = await handle.boundingBox();
+    await page.mouse.move(hb2.x + hb2.width / 2, hb2.y + hb2.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(hb2.x + hb2.width / 2, 5, { steps: 6 });
+    await page.mouse.up();
+    box = await panel.boundingBox();
+    assert.ok(Math.abs(box.height - Math.round(vh * 0.92)) <= 2, `max clamp ${box.height}`);
+
+    // Drag far below the bottom -> clamps to the minimum
+    hb2 = await handle.boundingBox();
+    await page.mouse.move(hb2.x + hb2.width / 2, hb2.y + hb2.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(hb2.x + hb2.width / 2, vh - 5, { steps: 8 });
+    await page.mouse.up();
+    box = await panel.boundingBox();
+    assert.ok(box.height >= 280 && box.height <= 282, `min clamp ${box.height}`);
+    const previewBox = await page.locator('.pt-preview').boundingBox();
+    assert.ok(previewBox.height >= 40, `preview still visible at min height: ${previewBox.height}`);
+
+    // Custom mid height
+    hb2 = await handle.boundingBox();
+    await page.mouse.move(hb2.x + hb2.width / 2, hb2.y + hb2.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(hb2.x + hb2.width / 2, hb2.y + hb2.height / 2 - 160, { steps: 6 });
+    await page.mouse.up();
+    const custom = (await panel.boundingBox()).height;
+    assert.ok(custom >= 438 && custom <= 442, `custom height ${custom}`);
+
+    // Expand button -> 92%, then back to custom height
+    const expandBtn = page.locator('.pt-title-row .pt-mini-btn');
+    assert.equal((await expandBtn.textContent()).trim(), '展开');
+    await expandBtn.click();
+    box = await panel.boundingBox();
+    assert.ok(Math.abs(box.height - Math.round(vh * 0.92)) <= 2, `expanded height ${box.height}`);
+    assert.equal((await expandBtn.textContent()).trim(), '收起');
+    await expandBtn.click();
+    box = await panel.boundingBox();
+    assert.ok(Math.abs(box.height - custom) <= 2, `restored height ${box.height} vs ${custom}`);
+    assert.equal((await expandBtn.textContent()).trim(), '展开');
+
+    // Expanding then dragging exits expanded mode and saves the dragged height
+    await expandBtn.click();
+    hb2 = await handle.boundingBox();
+    await page.mouse.move(hb2.x + hb2.width / 2, hb2.y + hb2.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(hb2.x + hb2.width / 2, hb2.y + hb2.height / 2 + 60, { steps: 6 });
+    await page.mouse.up();
+    box = await panel.boundingBox();
+    assert.ok(Math.abs(box.height - (Math.round(vh * 0.92) - 60)) <= 2, `drag from expanded ${box.height}`);
+    assert.equal((await expandBtn.textContent()).trim(), '展开');
+    stored = JSON.parse(await page.evaluate(() => window.__gmStore['pocket-devtools:settings']));
+    assert.ok(Math.abs(stored.panelRatio - box.height / vh) < 0.01, 'ratio persisted after dragging from expanded');
+  });
+
   await test('panel close restores the floating button', async () => {
     await closePanel(page);
     await page.locator('.pt-fab.is-visible').waitFor({ state: 'visible' });
@@ -513,9 +588,30 @@ async function touchFlow() {
     await page.locator('.pt-overlay.is-active').waitFor({ state: 'visible' });
 
     // tap the inner scroll-box title (now visible in the scrolled viewport)
-    const target = await pageCenter(page, '#scroll-card h2');
-    await page.touchscreen.tap(target.x, target.y);
+    const h2Box = await pageCenter(page, '#scroll-card h2');
+    await page.touchscreen.tap(h2Box.x, h2Box.y);
     await page.locator('.pt-panel.is-open').waitFor({ state: 'visible' });
+
+    // drag the drawer handle with touch to make the panel taller
+    const panel = page.locator('.pt-panel');
+    const beforeH = (await panel.boundingBox()).height;
+    const hb = await page.locator('.pt-resize-handle').boundingBox();
+    const cx = hb.x + hb.width / 2;
+    const cy = hb.y + hb.height / 2;
+    await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: cx, y: cy, id: 1 }] });
+    for (let i = 1; i <= 6; i++) {
+      await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: cx, y: cy - (90 * i) / 6, id: 1 }] });
+      await page.waitForTimeout(12);
+    }
+    await page.waitForTimeout(120);
+    await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForTimeout(80);
+    const afterH = (await panel.boundingBox()).height;
+    assert.ok(afterH - beforeH > 70 && afterH - beforeH < 110, `touch resize: ${beforeH} -> ${afterH}`);
+    const storedTouch = JSON.parse(await page.evaluate(() => window.__gmStore['pocket-devtools:settings']));
+    assert.ok(Math.abs(storedTouch.panelRatio - afterH / VIEW.height) < 0.02, 'touch-resized ratio saved');
+
+    // the picker tap earlier was a real tap and UI interactions stay isolated
     assert.equal(await page.evaluate(() => window.__pageClicks.length), 0);
     await page.locator('.pt-tab').filter({ hasText: 'JSON' }).click();
     let snap = await preJson(page);

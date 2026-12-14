@@ -105,6 +105,10 @@ class PocketDevToolsApp {
       onLocate: () => this.locateSelected(),
       onDisableSite: () => this.disableCurrentSite(),
       onResetFab: () => this.resetFabPosition(),
+      onPanelRatioChange: (ratio) => {
+        this.settings.panelRatio = ratio;
+        saveSettings(this.settings);
+      },
     });
 
     this.fab = new Fab({
@@ -122,6 +126,7 @@ class PocketDevToolsApp {
 
   private teardownUi(): void {
     this.picker?.exit();
+    this.panel?.destroy();
     this.fab?.destroy();
     this.highlighter?.destroy();
     this.host?.destroy();

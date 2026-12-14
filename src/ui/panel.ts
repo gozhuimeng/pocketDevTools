@@ -3,7 +3,7 @@ import { serializeText } from '../core/serialize';
 import { crumbLabel } from '../core/selector';
 import { copyText } from '../shared/clipboard';
 import { siteKey } from '../shared/storage';
-import { h, truncate } from '../shared/util';
+import { clamp, h, truncate } from '../shared/util';
 import type { ClipboardFallback } from './fallback';
 import type { Toast } from './toast';
 
@@ -19,6 +19,7 @@ export interface PanelDeps {
   onLocate(): void;
   onDisableSite(): void;
   onResetFab(): void;
+  onPanelRatioChange(ratio: number): void;
 }
 
 export class Panel {
@@ -27,6 +28,7 @@ export class Panel {
   private tagEl: HTMLElement;
   private badgeVerified: HTMLElement;
   private badgeShadow: HTMLElement;
+  private handleEl: HTMLDivElement;
   private expandBtn: HTMLButtonElement;
   private closeBtn: HTMLButtonElement;
   private selectorEl: HTMLElement;
@@ -47,6 +49,10 @@ export class Panel {
   private format: OutputFormat = 'text';
   private expanded = false;
   private settingsOpen = false;
+  private ratio = 0.55;
+  private dragPointerId: number | null = null;
+  private dragStartY = 0;
+  private dragStartHeight = 0;
 
   constructor(deps: PanelDeps) {
     this.deps = deps;
@@ -56,7 +62,12 @@ export class Panel {
 
     // --- header ---
     const head = h('div', 'pt-panel-head');
-    head.appendChild(h('div', 'pt-grabber'));
+    this.handleEl = h('div', 'pt-resize-handle');
+    this.handleEl.setAttribute('role', 'separator');
+    this.handleEl.setAttribute('aria-label', '拖动调整面板高度');
+    this.handleEl.setAttribute('aria-orientation', 'horizontal');
+    this.handleEl.appendChild(h('div', 'pt-grabber'));
+    head.appendChild(this.handleEl);
     const titleRow = h('div', 'pt-title-row');
     this.tagEl = h('span', 'pt-tag', '<element>');
     this.badgeVerified = h('span', 'pt-badge', '唯一');
@@ -148,6 +159,12 @@ export class Panel {
     this.textTab.addEventListener('click', () => this.setFormat('text', true));
     this.jsonTab.addEventListener('click', () => this.setFormat('json', true));
     this.settingsBtn.addEventListener('click', () => this.toggleSettings());
+    this.handleEl.addEventListener('pointerdown', this.onHandlePointerDown);
+    this.handleEl.addEventListener('pointermove', this.onHandlePointerMove);
+    this.handleEl.addEventListener('pointerup', this.onHandlePointerUp);
+    this.handleEl.addEventListener('pointercancel', this.onHandlePointerCancel);
+    window.addEventListener('resize', this.onWindowResize, { passive: true });
+    window.addEventListener('orientationchange', this.onWindowResize, { passive: true });
   }
 
   isOpen(): boolean {
@@ -159,7 +176,9 @@ export class Panel {
   }
 
   show(snapshot: ElementSnapshot, element: Element, chain: Element[]): void {
-    this.format = this.deps.getSettings().lastFormat;
+    const settings = this.deps.getSettings();
+    this.format = settings.lastFormat;
+    this.ratio = clamp(settings.panelRatio, 0.2, 0.95);
     this.expanded = false;
     this.settingsOpen = false;
     this.el.classList.remove('is-expanded');
@@ -169,6 +188,7 @@ export class Panel {
     this.hideNotice();
     this.update(snapshot, element, chain);
     this.el.classList.add('is-open');
+    this.applyHeight();
   }
 
   update(snapshot: ElementSnapshot, element: Element, chain: Element[]): void {
@@ -215,6 +235,99 @@ export class Panel {
     this.expanded = !this.expanded;
     this.el.classList.toggle('is-expanded', this.expanded);
     this.expandBtn.textContent = this.expanded ? '收起' : '展开';
+    this.applyHeight();
+  }
+
+  // -------------------------------------------------------------------------
+  // Panel height (drag handle + expand toggle)
+
+  private viewportHeight(): number {
+    return window.innerHeight || document.documentElement.clientHeight || 640;
+  }
+
+  private minPanelPx(): number {
+    return Math.min(280, Math.round(this.viewportHeight() * 0.6));
+  }
+
+  private maxPanelPx(): number {
+    return Math.round(this.viewportHeight() * 0.92);
+  }
+
+  private setHeightPx(px: number): void {
+    const h = Math.round(clamp(px, this.minPanelPx(), this.maxPanelPx()));
+    this.el.style.height = `${h}px`;
+  }
+
+  private applyHeight(): void {
+    const vh = this.viewportHeight();
+    this.setHeightPx(this.expanded ? vh * 0.92 : this.ratio * vh);
+  }
+
+  private onWindowResize = (): void => {
+    if (!this.isOpen() || this.dragPointerId !== null) return;
+    this.applyHeight();
+  };
+
+  private onHandlePointerDown = (e: PointerEvent): void => {
+    if (this.dragPointerId !== null) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    this.dragPointerId = e.pointerId;
+    try {
+      this.handleEl.setPointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+    this.dragStartY = e.clientY;
+    this.dragStartHeight = this.el.getBoundingClientRect().height || this.ratio * this.viewportHeight();
+    if (this.expanded) {
+      this.expanded = false;
+      this.el.classList.remove('is-expanded');
+      this.expandBtn.textContent = '展开';
+    }
+    this.handleEl.classList.add('is-resizing');
+  };
+
+  private onHandlePointerMove = (e: PointerEvent): void => {
+    if (this.dragPointerId !== e.pointerId) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const dy = this.dragStartY - e.clientY;
+    this.setHeightPx(this.dragStartHeight + dy);
+  };
+
+  private finishHandleDrag(e: PointerEvent, commit: boolean): void {
+    if (this.dragPointerId !== e.pointerId) return;
+    e.preventDefault();
+    e.stopPropagation();
+    try {
+      this.handleEl.releasePointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+    this.dragPointerId = null;
+    this.handleEl.classList.remove('is-resizing');
+    const vh = this.viewportHeight();
+    const px = this.el.getBoundingClientRect().height || this.dragStartHeight;
+    if (commit) {
+      this.ratio = clamp(px / vh, 0.2, 0.95);
+      this.deps.onPanelRatioChange(this.ratio);
+    }
+    this.applyHeight();
+  }
+
+  private onHandlePointerUp = (e: PointerEvent): void => {
+    this.finishHandleDrag(e, true);
+  };
+
+  private onHandlePointerCancel = (e: PointerEvent): void => {
+    this.finishHandleDrag(e, false);
+  };
+
+  destroy(): void {
+    window.removeEventListener('resize', this.onWindowResize);
+    window.removeEventListener('orientationchange', this.onWindowResize);
   }
 
   private toggleSettings(): void {

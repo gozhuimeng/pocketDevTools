@@ -218,7 +218,6 @@ export const UI_CSS = `
   box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.24);
   display: none;
   flex-direction: column;
-  max-height: 62vh;
   padding-bottom: 0;
   padding-bottom: env(safe-area-inset-bottom, 0px);
   overflow: hidden;
@@ -226,19 +225,30 @@ export const UI_CSS = `
 .pt-ui .pt-panel.is-open {
   display: flex;
 }
-.pt-ui .pt-panel.is-expanded {
-  max-height: 90vh;
-}
 .pt-ui .pt-panel-head {
   flex: none;
-  padding: 6px 12px 0;
+  padding: 0 12px 0;
+}
+.pt-ui .pt-resize-handle {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  margin: 0 -12px;
+  padding: 0 12px;
+  touch-action: none;
+  cursor: ns-resize;
+  pointer-events: auto;
 }
 .pt-ui .pt-grabber {
-  width: 36px;
-  height: 4px;
-  border-radius: 2px;
-  background: #d1d5db;
-  margin: 0 auto 6px;
+  width: 40px;
+  height: 5px;
+  border-radius: 3px;
+  background: #cbd5e1;
+}
+.pt-ui .pt-resize-handle.is-resizing .pt-grabber {
+  background: #2563eb;
 }
 .pt-ui .pt-title-row {
   display: flex;
@@ -394,7 +404,7 @@ export const UI_CSS = `
 }
 .pt-ui .pt-preview {
   flex: 1 1 auto;
-  min-height: 96px;
+  min-height: 56px;
   overflow: auto;
   padding: 10px 12px;
   background: #fafafa;
@@ -465,7 +475,7 @@ export const UI_CSS = `
 .pt-ui .pt-settings {
   display: none;
   flex: 1 1 auto;
-  min-height: 120px;
+  min-height: 0;
   overflow-y: auto;
   padding: 2px 12px 12px;
   -webkit-overflow-scrolling: touch;

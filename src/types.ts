@@ -10,6 +10,8 @@ export interface Settings {
   lastFormat: OutputFormat;
   disabledSites: string[];
   fab: { side: 'left' | 'right'; yRatio: number };
+  /** Panel height as a ratio of the viewport height (0.2 - 0.95). */
+  panelRatio: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -21,6 +23,7 @@ export const DEFAULT_SETTINGS: Settings = {
   lastFormat: 'text',
   disabledSites: [],
   fab: { side: 'right', yRatio: 0.62 },
+  panelRatio: 0.55,
 };
 
 export interface BoxSides {

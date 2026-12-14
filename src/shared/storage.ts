@@ -67,6 +67,10 @@ function sanitizeSettings(input: Partial<Settings>): Settings {
       side: fab.side === 'left' ? 'left' : 'right',
       yRatio: typeof fab.yRatio === 'number' && isFinite(fab.yRatio) ? Math.min(0.96, Math.max(0.04, fab.yRatio)) : base.fab.yRatio,
     },
+    panelRatio:
+      typeof input.panelRatio === 'number' && isFinite(input.panelRatio)
+        ? Math.min(0.95, Math.max(0.2, input.panelRatio))
+        : base.panelRatio,
   };
 }
 
