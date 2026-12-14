@@ -91,7 +91,7 @@ const results = [];
 
 async function newPage(options = {}) {
   const context = await browser.newContext({
-    viewport: VIEW,
+    viewport: options.viewport || VIEW,
     hasTouch: options.touch === true,
     isMobile: options.touch === true,
     deviceScaleFactor: options.touch ? 2 : 1,
@@ -362,6 +362,72 @@ async function basicFlow() {
   await test('panel close restores the floating button', async () => {
     await closePanel(page);
     await page.locator('.pt-fab.is-visible').waitFor({ state: 'visible' });
+  });
+
+  await test('panel: parent/child quick buttons (single child, chooser, disabled states)', async () => {
+    await pickSelector(page, '.lead');
+    await switchTo(page, 'JSON');
+    const parentBtn = page.locator('.pt-nav-btn').filter({ hasText: '父级' });
+    const childBtn = page.locator('.pt-nav-btn').filter({ hasText: /^子级/ });
+    assert.equal(await parentBtn.isDisabled(), false);
+    assert.equal(await childBtn.isDisabled(), true, 'leaf element has no children');
+
+    // Parent -> #card
+    await parentBtn.click();
+    assert.equal((await page.locator('.pt-tag').textContent()).trim(), '<div>');
+    let snap = await preJson(page);
+    assert.equal(snap.element.selector, '#card');
+    assert.equal(await childBtn.isDisabled(), false);
+    assert.equal((await childBtn.textContent()).trim(), '子级 7');
+
+    // Multiple children -> chooser lists every child; pressing 子级 again toggles it closed
+    await childBtn.click();
+    const bar = page.locator('.pt-children-bar');
+    await bar.waitFor({ state: 'visible' });
+    assert.equal(await bar.locator('.pt-child-chip').count(), 7);
+    const chipLabels = await bar.locator('.pt-child-chip').allTextContents();
+    console.log('child chips:', chipLabels.join(' | '));
+    assert.ok(chipLabels.some((l) => l.includes('取消')), 'chips include text hints to tell siblings apart');
+    await childBtn.click();
+    await bar.waitFor({ state: 'hidden' });
+    snap = await preJson(page);
+    assert.equal(snap.element.selector, '#card', 'toggling the chooser does not change the selection');
+
+    // Open again and pick the cancel button
+    await childBtn.click();
+    await bar.waitFor({ state: 'visible' });
+    await bar.locator('.pt-child-chip').filter({ hasText: '取消' }).click();
+    await bar.waitFor({ state: 'hidden' });
+    snap = await preJson(page);
+    assert.equal(snap.element.tag, 'button');
+    assert.equal(snap.element.selector, '[data-testid="cancel-btn"]');
+    assert.equal((await childBtn.textContent()).trim(), '子级');
+    assert.equal(await childBtn.isDisabled(), true, 'button only contains text');
+
+    // Opening settings hides the chooser
+    await parentBtn.click();
+    await childBtn.click();
+    await bar.waitFor({ state: 'visible' });
+    await page.locator('.pt-tab-settings').click();
+    assert.equal(await bar.isVisible(), false);
+    await switchTo(page, 'JSON');
+    assert.equal(await bar.isVisible(), false, 'chooser stays closed after leaving settings');
+    await closePanel(page);
+
+    // Single child -> direct navigation, then back with 父级
+    await pickSelector(page, '#single-parent');
+    assert.equal((await childBtn.textContent()).trim(), '子级');
+    assert.equal(await childBtn.isDisabled(), false);
+    await childBtn.click();
+    snap = await preJson(page);
+    assert.equal(snap.element.tag, 'span');
+    assert.equal(snap.element.selector, '#single-child');
+    assert.equal(await childBtn.isDisabled(), true);
+    await parentBtn.click();
+    snap = await preJson(page);
+    assert.equal(snap.element.selector, '#single-parent');
+    assert.equal(await parentBtn.isDisabled(), false);
+    await closePanel(page);
   });
 
   await test('panel: dragging into the snap zone snaps to min; dragging below threshold closes it', async () => {
@@ -786,6 +852,37 @@ async function shadowFlow() {
     assert.equal((await page.locator('.pt-tag').textContent()).trim(), '<div>');
   });
 
+  await test('shadow: parent/child buttons cross the shadow boundary and list shadow children', async () => {
+    const parentBtn = page.locator('.pt-nav-btn').filter({ hasText: '父级' });
+    const childBtn = page.locator('.pt-nav-btn').filter({ hasText: /^子级/ });
+    // currently div.wrap is selected from the breadcrumb test
+    assert.equal((await childBtn.textContent()).trim(), '子级 2');
+    await childBtn.click();
+    const bar = page.locator('.pt-children-bar');
+    await bar.waitFor({ state: 'visible' });
+    const chips = await bar.locator('.pt-child-chip').allTextContents();
+    console.log('shadow child chips:', chips.join(' | '));
+    assert.equal(chips.length, 2);
+    assert.ok(chips.some((c) => c.includes('影子按钮')));
+    await bar.locator('.pt-child-chip').filter({ hasText: '影子按钮' }).click();
+    let snap = await preJson(page);
+    assert.equal(snap.element.selector, '#open-host >>> [data-testid="inner-btn"]');
+    // parent of the inner button is div.wrap; parent again is the host in the light DOM
+    await parentBtn.click();
+    snap = await preJson(page);
+    assert.equal(snap.element.selector, '#open-host >>> div.wrap');
+    await parentBtn.click();
+    snap = await preJson(page);
+    assert.equal(snap.element.selector, '#open-host');
+    assert.equal(snap.element.tag, 'div');
+    assert.equal(snap.element.inShadowRoot, false);
+    // host has no light children; its open shadow root's top-level child is div.wrap
+    assert.equal((await childBtn.textContent()).trim(), '子级');
+    await childBtn.click();
+    snap = await preJson(page);
+    assert.equal(snap.element.selector, '#open-host >>> div.wrap');
+  });
+
   await test('shadow: scrolling an inner container inside shadow DOM works', async () => {
     await page.locator('.pt-icon-btn[aria-label="关闭面板"]').click();
     await tapFab(page);
@@ -877,6 +974,58 @@ async function cspFlow(name, gmShimChoice, expectMode) {
   await context.close();
 }
 
+async function narrowFlow() {
+  const { context, page } = await newPage({ viewport: { width: 320, height: 640 } });
+  await page.goto(`${base}/basic.html`);
+  await inject(page);
+
+  await test('narrow screen (320px): action bar and child chooser do not clip', async () => {
+    await pickSelector(page, '#card');
+    const actions = await page.locator('.pt-actions').boundingBox();
+    const buttons = await page.locator('.pt-actions .pt-btn').all();
+    assert.equal(buttons.length, 3, 'copy, reselect, locate');
+    for (const btn of buttons) {
+      const bb = await btn.boundingBox();
+      assert.ok(bb.x >= actions.x - 1 && bb.x + bb.width <= actions.x + actions.width + 1, `button within bar: ${JSON.stringify(bb)}`);
+      const clipped = await btn.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
+      assert.equal(clipped, false, `button text not clipped: ${await btn.textContent()}`);
+    }
+    const navButtons = await page.locator('.pt-nav-btn').all();
+    assert.equal(navButtons.length, 2, 'parent and child buttons');
+    for (const btn of navButtons) {
+      const bb = await btn.boundingBox();
+      assert.ok(bb.x >= 0 && bb.x + bb.width <= 320, `nav button within viewport: ${JSON.stringify(bb)}`);
+      const clipped = await btn.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
+      assert.equal(clipped, false, `nav button text not clipped: ${await btn.textContent()}`);
+    }
+    const crumbs = await page.locator('.pt-crumbs').boundingBox();
+    assert.ok(crumbs.width >= 120, `breadcrumbs still have room: ${crumbs.width}`);
+    // Panel default height (55% of 640 = 352px) leaves a usable preview
+    const panelBox = await page.locator('.pt-panel').boundingBox();
+    assert.ok(Math.abs(panelBox.height - 352) <= 2, `panel height ${panelBox.height}`);
+    const previewBox = await page.locator('.pt-preview').boundingBox();
+    assert.ok(previewBox.height >= 60, `preview height ${previewBox.height}`);
+
+    // Child chooser appears and scrolls horizontally rather than wrapping
+    await page.locator('.pt-nav-btn').filter({ hasText: /^子级/ }).click();
+    const bar = page.locator('.pt-children-bar');
+    await bar.waitFor({ state: 'visible' });
+    const barBox = await bar.boundingBox();
+    assert.ok(barBox.width <= 320 && barBox.x >= -1, 'chooser bar fits panel width');
+    const scrollable = await bar.evaluate((el) => el.scrollWidth > el.clientWidth);
+    assert.equal(scrollable, true, 'chooser content scrolls horizontally on narrow screens');
+    const barMetrics = await bar.evaluate((el) => ({ sw: el.scrollWidth, cw: el.clientWidth }));
+    assert.ok(barMetrics.sw > barMetrics.cw);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 320), 'page is not pushed horizontally');
+  });
+
+  await test('narrow screen: no runtime errors', async () => {
+    assert.deepEqual(page.__errors || [], []);
+  });
+
+  await context.close();
+}
+
 // ---------------------------------------------------------------------------
 // Run
 // ---------------------------------------------------------------------------
@@ -891,6 +1040,8 @@ console.log('CSP flow (constructed stylesheet):');
 await cspFlow('csp + constructed stylesheet', gmShim, 'shadow');
 console.log('CSP flow (light DOM fallback):');
 await cspFlow('csp + no constructable stylesheet', gmShimNoConstructable, 'light');
+console.log('narrow screen flow:');
+await narrowFlow();
 await browser.close();
 server.close();
 

@@ -1,11 +1,39 @@
 import type { ElementSnapshot, OutputFormat, Settings } from '../types';
 import { serializeText } from '../core/serialize';
-import { crumbLabel } from '../core/selector';
+import { composedParent, crumbLabel } from '../core/selector';
 import { copyText } from '../shared/clipboard';
 import { siteKey } from '../shared/storage';
 import { clamp, h, truncate } from '../shared/util';
 import type { ClipboardFallback } from './fallback';
 import type { Toast } from './toast';
+
+const NON_VISUAL_TAGS = new Set(['style', 'script', 'link', 'meta', 'template', 'noscript', 'base', 'title']);
+
+function visualChildren(parent: ParentNode): Element[] {
+  return Array.from(parent.children).filter((child) => !NON_VISUAL_TAGS.has(child.localName));
+}
+
+/** Visible element children, falling back to an open shadow root's top-level children. */
+function childElements(el: Element): Element[] {
+  const light = visualChildren(el);
+  if (light.length > 0) return light;
+  const sr = el.shadowRoot;
+  if (sr) return visualChildren(sr);
+  return [];
+}
+
+/** Label for a child candidate: selector-ish name plus a short text hint. */
+function childChipLabel(child: Element): string {
+  let label = crumbLabel(child);
+  const text = (child.textContent || '').replace(/\s+/g, ' ').trim();
+  if (text) {
+    label += ` “${truncate(text, 9)}”`;
+  } else {
+    const testId = child.getAttribute('data-testid');
+    if (testId) label += `[${testId}]`;
+  }
+  return label;
+}
 
 export interface PanelDeps {
   root: ParentNode;
@@ -41,11 +69,16 @@ export class Panel {
   private previewEl: HTMLDivElement;
   private preEl: HTMLPreElement;
   private settingsEl: HTMLDivElement;
+  private childrenBar: HTMLDivElement;
   private copyBtn: HTMLButtonElement;
+  private parentBtn: HTMLButtonElement;
+  private childBtn: HTMLButtonElement;
   private reselectBtn: HTMLButtonElement;
   private locateBtn: HTMLButtonElement;
 
   private snapshot: ElementSnapshot | null = null;
+  private element: Element | null = null;
+  private childrenOpen = false;
   private format: OutputFormat = 'text';
   private expanded = false;
   private settingsOpen = false;
@@ -98,8 +131,18 @@ export class Panel {
     selectorRow.appendChild(this.copySelBtn);
     head.appendChild(selectorRow);
 
+    const crumbsRow = h('div', 'pt-crumbs-row');
     this.crumbsEl = h('div', 'pt-crumbs');
-    head.appendChild(this.crumbsEl);
+    this.parentBtn = h('button', 'pt-nav-btn', '父级');
+    this.parentBtn.type = 'button';
+    this.parentBtn.setAttribute('aria-label', '选择父级元素');
+    this.childBtn = h('button', 'pt-nav-btn', '子级');
+    this.childBtn.type = 'button';
+    this.childBtn.setAttribute('aria-label', '选择子级元素');
+    crumbsRow.appendChild(this.crumbsEl);
+    crumbsRow.appendChild(this.parentBtn);
+    crumbsRow.appendChild(this.childBtn);
+    head.appendChild(crumbsRow);
     this.el.appendChild(head);
 
     this.noticeEl = h('div', 'pt-notice');
@@ -127,6 +170,10 @@ export class Panel {
     // --- settings ---
     this.settingsEl = h('div', 'pt-settings');
     this.el.appendChild(this.settingsEl);
+
+    // --- child chooser (shown when the element has multiple children) ---
+    this.childrenBar = h('div', 'pt-children-bar');
+    this.el.appendChild(this.childrenBar);
 
     // --- actions ---
     const actions = h('div', 'pt-actions');
@@ -157,6 +204,8 @@ export class Panel {
     });
     this.reselectBtn.addEventListener('click', () => this.deps.onReselect());
     this.locateBtn.addEventListener('click', () => this.deps.onLocate());
+    this.parentBtn.addEventListener('click', () => this.selectParent());
+    this.childBtn.addEventListener('click', () => this.onChildButton());
     this.textTab.addEventListener('click', () => this.setFormat('text', true));
     this.jsonTab.addEventListener('click', () => this.setFormat('json', true));
     this.settingsBtn.addEventListener('click', () => this.toggleSettings());
@@ -194,6 +243,12 @@ export class Panel {
 
   update(snapshot: ElementSnapshot, element: Element, chain: Element[]): void {
     this.snapshot = snapshot;
+    this.element = element;
+    this.closeChildrenChooser();
+    const children = childElements(element);
+    this.parentBtn.disabled = composedParent(element) === null;
+    this.childBtn.disabled = children.length === 0;
+    this.childBtn.textContent = children.length > 1 ? `子级 ${children.length}` : '子级';
     const e = snapshot.element;
 
     this.tagEl.textContent = `<${e.tag}>`;
@@ -219,6 +274,7 @@ export class Panel {
     this.expanded = false;
     this.expandBtn.textContent = '展开';
     this.hideNotice();
+    this.closeChildrenChooser();
   }
 
   showNotice(text: string): void {
@@ -355,7 +411,10 @@ export class Panel {
     this.settingsOpen = !this.settingsOpen;
     this.el.classList.toggle('is-settings', this.settingsOpen);
     this.settingsBtn.classList.toggle('is-active', this.settingsOpen);
-    if (this.settingsOpen) this.renderSettings();
+    if (this.settingsOpen) {
+      this.closeChildrenChooser();
+      this.renderSettings();
+    }
   }
 
   private setFormat(format: OutputFormat, persist: boolean): void {
@@ -368,6 +427,55 @@ export class Panel {
     this.renderTabs();
     this.renderPreview();
     if (persist) this.deps.updateSettings({ lastFormat: format });
+  }
+
+  // -------------------------------------------------------------------------
+  // Parent / child quick navigation
+
+  private selectParent(): void {
+    if (!this.element) return;
+    const parent = composedParent(this.element);
+    if (parent) this.deps.onAncestorSelect(parent);
+  }
+
+  private onChildButton(): void {
+    if (!this.element) return;
+    const children = childElements(this.element);
+    if (children.length === 0) return;
+    if (children.length === 1) {
+      this.deps.onAncestorSelect(children[0]);
+      return;
+    }
+    if (this.childrenOpen) {
+      this.closeChildrenChooser();
+      return;
+    }
+    this.openChildrenChooser(children);
+  }
+
+  private openChildrenChooser(children: Element[]): void {
+    this.childrenOpen = true;
+    this.childrenBar.textContent = '';
+    this.childrenBar.appendChild(h('span', 'pt-children-label', '选择子级：'));
+    for (const child of children) {
+      const full = childChipLabel(child);
+      const chip = h('button', 'pt-child-chip', truncate(full, 26));
+      chip.type = 'button';
+      chip.setAttribute('title', full);
+      chip.addEventListener('click', () => {
+        this.deps.onAncestorSelect(child);
+      });
+      this.childrenBar.appendChild(chip);
+    }
+    this.childrenBar.classList.add('is-open');
+    this.childrenBar.scrollLeft = 0;
+  }
+
+  private closeChildrenChooser(): void {
+    if (!this.childrenOpen && this.childrenBar.childNodes.length === 0) return;
+    this.childrenOpen = false;
+    this.childrenBar.classList.remove('is-open');
+    this.childrenBar.textContent = '';
   }
 
   private renderTabs(): void {

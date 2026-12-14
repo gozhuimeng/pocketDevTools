@@ -347,14 +347,41 @@ export const UI_CSS = `
   border-radius: 6px;
   white-space: nowrap;
 }
+.pt-ui .pt-crumbs-row {
+  display: flex;
+  align-items: center;
+  margin-bottom: 6px;
+}
 .pt-ui .pt-crumbs {
+  flex: 1 1 auto;
+  min-width: 0;
   display: flex;
   align-items: center;
   overflow-x: auto;
   white-space: nowrap;
-  padding: 0 0 6px;
+  padding: 0;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
+}
+.pt-ui .pt-nav-btn {
+  flex: none;
+  height: 30px;
+  padding: 0 9px;
+  margin-left: 6px;
+  border: 1px solid #d1d5db;
+  border-radius: 7px;
+  background: #ffffff;
+  color: #1d4ed8;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  pointer-events: auto;
+  white-space: nowrap;
+}
+.pt-ui .pt-nav-btn:disabled {
+  opacity: 0.38;
+  color: #6b7280;
+  cursor: default;
 }
 .pt-ui .pt-crumb {
   flex: none;
@@ -454,11 +481,59 @@ export const UI_CSS = `
   border-color: #2563eb;
   color: #ffffff;
   flex: 1.6 1 0;
+  padding: 0 12px;
 }
 .pt-ui .pt-btn--spaced {
   margin-left: 8px;
   flex: 0 0 auto;
   padding: 0 14px;
+}
+.pt-ui .pt-btn:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+.pt-ui .pt-children-bar {
+  flex: none;
+  display: none;
+  align-items: center;
+  padding: 8px 12px;
+  border-top: 1px solid #e5e7eb;
+  background: #f8fafc;
+  overflow-x: auto;
+  white-space: nowrap;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+.pt-ui .pt-children-bar::-webkit-scrollbar {
+  display: none;
+}
+.pt-ui .pt-children-bar.is-open {
+  display: flex;
+}
+.pt-ui .pt-panel.is-settings .pt-children-bar {
+  display: none;
+}
+.pt-ui .pt-children-label {
+  flex: none;
+  font-size: 12px;
+  color: #6b7280;
+  margin-right: 6px;
+}
+.pt-ui .pt-child-chip {
+  flex: none;
+  height: 34px;
+  padding: 0 10px;
+  margin-right: 6px;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #1d4ed8;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 12px;
+  font-weight: 600;
+  pointer-events: auto;
+  white-space: nowrap;
 }
 .pt-ui .pt-notice {
   flex: none;
