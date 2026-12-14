@@ -1,5 +1,5 @@
 export type DetailLevel = 'compact' | 'full';
-export type OutputFormat = 'text' | 'json';
+export type OutputFormat = 'quick' | 'text' | 'json';
 
 export interface Settings {
   detail: DetailLevel;
@@ -7,7 +7,6 @@ export interface Settings {
   stripUrlQuery: boolean;
   showBoxModel: boolean;
   fabVisible: boolean;
-  lastFormat: OutputFormat;
   disabledSites: string[];
   fab: { side: 'left' | 'right'; yRatio: number };
   /** Panel height as a ratio of the viewport height (0.2 - 0.95). */
@@ -20,7 +19,6 @@ export const DEFAULT_SETTINGS: Settings = {
   stripUrlQuery: true,
   showBoxModel: true,
   fabVisible: true,
-  lastFormat: 'text',
   disabledSites: [],
   fab: { side: 'right', yRatio: 0.62 },
   panelRatio: 0.55,

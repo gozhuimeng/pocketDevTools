@@ -59,7 +59,6 @@ function sanitizeSettings(input: Partial<Settings>): Settings {
     stripUrlQuery: input.stripUrlQuery !== false,
     showBoxModel: input.showBoxModel !== false,
     fabVisible: input.fabVisible !== false,
-    lastFormat: input.lastFormat === 'json' ? 'json' : 'text',
     disabledSites: Array.isArray(input.disabledSites)
       ? input.disabledSites.filter((s): s is string => typeof s === 'string')
       : [],

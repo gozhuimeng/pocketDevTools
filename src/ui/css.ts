@@ -443,6 +443,7 @@ export const UI_CSS = `
   touch-action: pan-y;
 }
 .pt-ui .pt-pre {
+  display: none;
   margin: 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
   font-size: 12px;
@@ -453,6 +454,68 @@ export const UI_CSS = `
   overflow-wrap: anywhere;
   user-select: text;
   -webkit-user-select: text;
+}
+.pt-ui .pt-preview.is-text .pt-pre,
+.pt-ui .pt-preview.is-json .pt-pre {
+  display: block;
+}
+.pt-ui .pt-quick {
+  display: none;
+}
+.pt-ui .pt-preview.is-quick .pt-quick {
+  display: block;
+}
+.pt-ui .pt-quick-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 40px;
+  padding: 5px 8px;
+  margin: 0 0 6px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #ffffff;
+  text-align: left;
+  pointer-events: auto;
+}
+.pt-ui .pt-quick-item:last-child {
+  margin-bottom: 0;
+}
+.pt-ui .pt-quick-key {
+  flex: none;
+  min-width: 62px;
+  max-width: 98px;
+  padding: 2px 6px;
+  margin-right: 8px;
+  border-radius: 5px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pt-ui .pt-quick-val {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #111827;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pt-ui .pt-quick-copy {
+  flex: none;
+  margin-left: 8px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #6b7280;
 }
 .pt-ui .pt-actions {
   flex: none;

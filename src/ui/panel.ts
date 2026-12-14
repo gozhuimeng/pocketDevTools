@@ -9,6 +9,14 @@ import type { Toast } from './toast';
 
 const NON_VISUAL_TAGS = new Set(['style', 'script', 'link', 'meta', 'template', 'noscript', 'base', 'title']);
 
+/** Attributes offered as one-tap copies in the "快捷" tab, in display order. */
+const QUICK_ATTRS = [
+  'id', 'name', 'class',
+  'data-testid', 'data-test', 'data-cy', 'data-qa', 'data-id',
+  'aria-label', 'placeholder', 'title', 'alt', 'type', 'role',
+  'href', 'src', 'for',
+];
+
 function visualChildren(parent: ParentNode): Element[] {
   return Array.from(parent.children).filter((child) => !NON_VISUAL_TAGS.has(child.localName));
 }
@@ -63,10 +71,12 @@ export class Panel {
   private copySelBtn: HTMLButtonElement;
   private crumbsEl: HTMLDivElement;
   private noticeEl: HTMLDivElement;
+  private quickTab: HTMLButtonElement;
   private textTab: HTMLButtonElement;
   private jsonTab: HTMLButtonElement;
   private settingsBtn: HTMLButtonElement;
   private previewEl: HTMLDivElement;
+  private quickEl: HTMLDivElement;
   private preEl: HTMLPreElement;
   private settingsEl: HTMLDivElement;
   private childrenBar: HTMLDivElement;
@@ -79,7 +89,7 @@ export class Panel {
   private snapshot: ElementSnapshot | null = null;
   private element: Element | null = null;
   private childrenOpen = false;
-  private format: OutputFormat = 'text';
+  private format: OutputFormat = 'quick';
   private expanded = false;
   private settingsOpen = false;
   private ratio = 0.55;
@@ -150,20 +160,25 @@ export class Panel {
 
     // --- tabs ---
     const tabs = h('div', 'pt-tabs');
-    this.textTab = h('button', 'pt-tab is-active', '文本');
+    this.quickTab = h('button', 'pt-tab is-active', '快捷');
+    this.quickTab.type = 'button';
+    this.textTab = h('button', 'pt-tab', '文本');
     this.textTab.type = 'button';
     this.jsonTab = h('button', 'pt-tab', 'JSON');
     this.jsonTab.type = 'button';
     this.settingsBtn = h('button', 'pt-tab pt-tab-settings', '设置');
     this.settingsBtn.type = 'button';
+    tabs.appendChild(this.quickTab);
     tabs.appendChild(this.textTab);
     tabs.appendChild(this.jsonTab);
     tabs.appendChild(this.settingsBtn);
     this.el.appendChild(tabs);
 
-    // --- preview ---
-    this.previewEl = h('div', 'pt-preview');
+    // --- preview (quick copy rows, or full text / JSON) ---
+    this.previewEl = h('div', 'pt-preview is-quick');
+    this.quickEl = h('div', 'pt-quick');
     this.preEl = h('pre', 'pt-pre');
+    this.previewEl.appendChild(this.quickEl);
     this.previewEl.appendChild(this.preEl);
     this.el.appendChild(this.previewEl);
 
@@ -200,14 +215,16 @@ export class Panel {
     this.copyBtn.addEventListener('click', () => {
       const text = this.previewText();
       if (text === null) return;
-      this.doCopy(text, this.format === 'json' ? '已复制 JSON' : '已复制文本');
+      const msg = this.format === 'json' ? '已复制 JSON' : this.format === 'text' ? '已复制文本' : '已复制完整文本';
+      this.doCopy(text, msg);
     });
     this.reselectBtn.addEventListener('click', () => this.deps.onReselect());
     this.locateBtn.addEventListener('click', () => this.deps.onLocate());
     this.parentBtn.addEventListener('click', () => this.selectParent());
     this.childBtn.addEventListener('click', () => this.onChildButton());
-    this.textTab.addEventListener('click', () => this.setFormat('text', true));
-    this.jsonTab.addEventListener('click', () => this.setFormat('json', true));
+    this.quickTab.addEventListener('click', () => this.setFormat('quick'));
+    this.textTab.addEventListener('click', () => this.setFormat('text'));
+    this.jsonTab.addEventListener('click', () => this.setFormat('json'));
     this.settingsBtn.addEventListener('click', () => this.toggleSettings());
     this.handleEl.addEventListener('pointerdown', this.onHandlePointerDown);
     this.handleEl.addEventListener('pointermove', this.onHandlePointerMove);
@@ -227,7 +244,8 @@ export class Panel {
 
   show(snapshot: ElementSnapshot, element: Element, chain: Element[]): void {
     const settings = this.deps.getSettings();
-    this.format = settings.lastFormat;
+    // Always open on the quick-copy tab; full text / JSON stay one tap away.
+    this.format = 'quick';
     this.ratio = clamp(settings.panelRatio, 0.2, 0.95);
     this.expanded = false;
     this.settingsOpen = false;
@@ -417,7 +435,7 @@ export class Panel {
     }
   }
 
-  private setFormat(format: OutputFormat, persist: boolean): void {
+  private setFormat(format: OutputFormat): void {
     this.format = format;
     if (this.settingsOpen) {
       this.settingsOpen = false;
@@ -426,7 +444,6 @@ export class Panel {
     }
     this.renderTabs();
     this.renderPreview();
-    if (persist) this.deps.updateSettings({ lastFormat: format });
   }
 
   // -------------------------------------------------------------------------
@@ -479,11 +496,14 @@ export class Panel {
   }
 
   private renderTabs(): void {
+    this.quickTab.classList.toggle('is-active', this.format === 'quick');
     this.textTab.classList.toggle('is-active', this.format === 'text');
     this.jsonTab.classList.toggle('is-active', this.format === 'json');
-    this.copyBtn.textContent = this.format === 'json' ? '复制 JSON' : '复制文本';
+    this.copyBtn.textContent =
+      this.format === 'json' ? '复制 JSON' : this.format === 'text' ? '复制文本' : '复制完整文本';
   }
 
+  /** Full text or JSON for the current snapshot (the quick tab copies full text too). */
   private previewText(): string | null {
     if (!this.snapshot) return null;
     if (this.format === 'json') return JSON.stringify(this.snapshot, null, 2);
@@ -491,9 +511,42 @@ export class Panel {
   }
 
   private renderPreview(): void {
-    const text = this.previewText();
-    this.preEl.textContent = text === null ? '' : text;
+    this.previewEl.classList.toggle('is-quick', this.format === 'quick');
+    this.previewEl.classList.toggle('is-text', this.format === 'text');
+    this.previewEl.classList.toggle('is-json', this.format === 'json');
+    if (this.format === 'quick') {
+      this.renderQuick();
+    } else {
+      const text = this.previewText();
+      this.preEl.textContent = text === null ? '' : text;
+    }
     this.previewEl.scrollTop = 0;
+  }
+
+  /** One-tap copy rows: tag, common attributes and a text snippet. */
+  private renderQuick(): void {
+    this.quickEl.textContent = '';
+    const el = this.element;
+    const snap = this.snapshot;
+    if (!el || !snap) return;
+    const fields: { key: string; value: string }[] = [{ key: 'tag', value: el.localName }];
+    for (const attr of QUICK_ATTRS) {
+      const value = el.getAttribute(attr);
+      if (value !== null && value.trim() !== '') fields.push({ key: attr, value });
+    }
+    if (snap.element.text) fields.push({ key: 'text', value: snap.element.text });
+
+    for (const field of fields) {
+      const row = h('button', 'pt-quick-item');
+      row.type = 'button';
+      row.setAttribute('data-pt-key', field.key);
+      row.setAttribute('title', field.value);
+      row.appendChild(h('span', 'pt-quick-key', field.key));
+      row.appendChild(h('span', 'pt-quick-val', field.value));
+      row.appendChild(h('span', 'pt-quick-copy', '复制'));
+      row.addEventListener('click', () => this.doCopy(field.value, `已复制 ${field.key}`));
+      this.quickEl.appendChild(row);
+    }
   }
 
   private renderCrumbs(chain: Element[], current: Element): void {

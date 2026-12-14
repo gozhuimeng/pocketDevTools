@@ -37,6 +37,7 @@ export class Highlighter {
   private rafId: number | null = null;
   private showBoxModel = true;
   private onGone: (() => void) | null = null;
+  private observer: MutationObserver | null = null;
 
   constructor(root: ParentNode, onGone?: () => void) {
     this.onGone = onGone || null;
@@ -58,6 +59,39 @@ export class Highlighter {
     window.addEventListener('scroll', this.schedule, true);
     window.addEventListener('resize', this.schedule, { passive: true });
     window.addEventListener('orientationchange', this.schedule, { passive: true });
+    // Watch DOM mutations so a removed/replaced element is noticed immediately
+    // and layout changes keep the highlight aligned.
+    if (typeof MutationObserver !== 'undefined' && document.documentElement) {
+      try {
+        this.observer = new MutationObserver(this.onMutations);
+        this.observer.observe(document.documentElement, { childList: true, subtree: true });
+      } catch {
+        this.observer = null;
+      }
+    }
+  }
+
+  private onMutations = (): void => {
+    if (!this.el) return;
+    if (!this.el.isConnected) {
+      this.handleGone();
+      return;
+    }
+    this.schedule();
+  };
+
+  private handleGone(): void {
+    if (!this.el) return;
+    this.el = null;
+    this.container.classList.remove('is-visible');
+    const cb = this.onGone;
+    if (cb) {
+      try {
+        cb();
+      } catch {
+        /* ignore */
+      }
+    }
   }
 
   setShowBoxModel(show: boolean): void {
@@ -101,16 +135,7 @@ export class Highlighter {
     const el = this.el;
     if (!el) return;
     if (!el.isConnected) {
-      this.el = null;
-      this.container.classList.remove('is-visible');
-      const cb = this.onGone;
-      if (cb) {
-        try {
-          cb();
-        } catch {
-          /* ignore */
-        }
-      }
+      this.handleGone();
       return;
     }
 
@@ -184,6 +209,10 @@ export class Highlighter {
     window.removeEventListener('scroll', this.schedule, true);
     window.removeEventListener('resize', this.schedule);
     window.removeEventListener('orientationchange', this.schedule);
+    if (this.observer) {
+      this.observer.disconnect();
+      this.observer = null;
+    }
     if (this.rafId !== null) window.cancelAnimationFrame(this.rafId);
     this.container.remove();
   }

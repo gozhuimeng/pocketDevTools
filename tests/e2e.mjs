@@ -143,6 +143,10 @@ async function tapFab(page) {
 }
 
 async function pickSelector(page, selector) {
+  // Make sure the target is not hidden behind the fixed footer or off-screen.
+  await page.locator(selector).first().evaluate((el) => {
+    el.scrollIntoView({ block: 'center', inline: 'nearest' });
+  });
   await tapFab(page);
   const { x, y } = await pageCenter(page, selector);
   await page.mouse.click(x, y);
@@ -185,7 +189,8 @@ async function test(name, fn) {
     console.log(`  ok   ${name} (${Date.now() - started}ms)`);
   } catch (err) {
     results.push({ name, ok: false, err });
-    console.log(`  FAIL ${name}\n       ${String(err && err.message ? err.message : err).split('\n').join('\n       ')}`);
+    const frame = err && err.stack ? String(err.stack).split('\n').find((l) => l.includes('e2e.mjs')) : '';
+    console.log(`  FAIL ${name}\n       ${String(err && err.message ? err.message : err).split('\n').join('\n       ')}\n       ${(frame || '').trim()}`);
   }
 }
 
@@ -231,7 +236,35 @@ async function basicFlow() {
     assert.ok(Math.abs(hl.x) < 1 && Math.abs(hl.y) < 1, 'highlight layer covers viewport');
   });
 
+  await test('quick tab: one-tap copy rows for tag, id, class, type and text', async () => {
+    assert.equal((await page.locator('.pt-tab.is-active').textContent()).trim(), '快捷');
+    assert.equal((await page.locator('.pt-actions .pt-btn--primary').textContent()).trim(), '复制完整文本');
+    const rows = page.locator('.pt-quick-item');
+    const keys = await rows.evaluateAll((els) => els.map((el) => el.getAttribute('data-pt-key')));
+    assert.deepEqual(keys, ['tag', 'id', 'class', 'type', 'text']);
+    const values = await rows.evaluateAll((els) => els.map((el) => el.querySelector('.pt-quick-val').textContent));
+    assert.deepEqual(values, ['button', 'submit-btn', 'btn btn-primary', 'button', '提交订单']);
+
+    const copyRow = async (key) => {
+      await page.locator(`.pt-quick-item[data-pt-key="${key}"]`).click();
+      return page.evaluate(() => window.__gmClipboard);
+    };
+    assert.equal(await copyRow('tag'), 'button');
+    assert.equal(await copyRow('id'), 'submit-btn');
+    assert.equal(await copyRow('class'), 'btn btn-primary');
+    assert.equal(await copyRow('text'), '提交订单');
+    await page.locator('.pt-toast.is-visible').waitFor({ state: 'visible' });
+
+    // The primary button in the quick tab copies the full text snapshot
+    await page.locator('.pt-actions .pt-btn--primary').click();
+    const full = await page.evaluate(() => window.__gmClipboard);
+    assert.ok(full.startsWith('[element]') && full.includes('selector: #submit-btn'), 'full text copied from quick tab');
+    assert.ok(full.includes('\nlayout:'), 'full text includes style groups');
+    await switchTo(page, '快捷');
+  });
+
   await test('text output contains selector, box model and compact styles', async () => {
+    await switchTo(page, '文本');
     const text = await preText(page);
     console.log('----- text preview -----\n' + text + '\n------------------------');
     assert.ok(text.includes('tag: button'));
@@ -416,6 +449,7 @@ async function basicFlow() {
 
     // Single child -> direct navigation, then back with 父级
     await pickSelector(page, '#single-parent');
+    await switchTo(page, 'JSON');
     assert.equal((await childBtn.textContent()).trim(), '子级');
     assert.equal(await childBtn.isDisabled(), false);
     await childBtn.click();
@@ -427,6 +461,47 @@ async function basicFlow() {
     snap = await preJson(page);
     assert.equal(snap.element.selector, '#single-parent');
     assert.equal(await parentBtn.isDisabled(), false);
+    await closePanel(page);
+  });
+
+  await test('quick tab: id/name/data-*/aria-label rows, long class ellipsis with full copy', async () => {
+    await pickSelector(page, '#quick-attrs');
+    assert.equal((await page.locator('.pt-tab.is-active').textContent()).trim(), '快捷', 'panel reopens on quick tab');
+    // Switch to JSON and back to confirm format resets to quick on the next selection
+    await switchTo(page, 'JSON');
+    await closePanel(page);
+    await pickSelector(page, '#quick-attrs');
+    assert.equal((await page.locator('.pt-tab.is-active').textContent()).trim(), '快捷');
+    const keys = await page.locator('.pt-quick-item').evaluateAll((els) => els.map((el) => el.getAttribute('data-pt-key')));
+    assert.deepEqual(keys, ['tag', 'id', 'name', 'class', 'data-testid', 'data-id', 'aria-label', 'placeholder', 'title', 'role', 'text'], 'only present attributes are listed');
+    const expectedClass = 'flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium shadow-sm';
+    const copyRow = async (key) => {
+      await page.locator(`.pt-quick-item[data-pt-key="${key}"]`).click();
+      return page.evaluate(() => window.__gmClipboard);
+    };
+    assert.equal(await copyRow('id'), 'quick-attrs');
+    assert.equal(await copyRow('name'), 'quickName');
+    assert.equal(await copyRow('data-testid'), 'quick-target');
+    assert.equal(await copyRow('aria-label'), '快速字段目标');
+    assert.equal(await copyRow('class'), expectedClass, 'long class value copies in full');
+    assert.equal(await copyRow('tag'), 'div');
+    // The long class is visually truncated (ellipsis), not overflowing
+    const classVal = page.locator('.pt-quick-item[data-pt-key="class"] .pt-quick-val');
+    const metrics = await classVal.evaluate((el) => ({ sw: el.scrollWidth, cw: el.clientWidth }));
+    assert.ok(metrics.sw > metrics.cw, 'long value truncated visually');
+    const previewBox = await page.locator('.pt-preview').boundingBox();
+    const itemBox = await page.locator('.pt-quick-item[data-pt-key="class"]').boundingBox();
+    assert.ok(itemBox.x >= previewBox.x - 1 && itemBox.x + itemBox.width <= previewBox.x + previewBox.width + 1, 'row fits preview width');
+    // Rows scroll inside the preview instead of expanding the panel
+    const scrollMetrics = await page.locator('.pt-preview').evaluate((el) => ({ sh: el.scrollHeight, ch: el.clientHeight }));
+    assert.ok(scrollMetrics.sh > scrollMetrics.ch, `quick rows scroll inside the preview: ${JSON.stringify(scrollMetrics)}`);
+    const panelBox = await page.locator('.pt-panel').boundingBox();
+    const storedRatio = JSON.parse(await page.evaluate(() => window.__gmStore['pocket-devtools:settings'])).panelRatio;
+    assert.ok(Math.abs(panelBox.height - Math.round(storedRatio * VIEW.height)) <= 2, 'panel keeps its saved height');
+    await switchTo(page, '文本');
+    const fullText = await preText(page);
+    assert.ok(fullText.includes('selector: #quick-attrs  (unique)'), 'full text output still available');
+    assert.ok(fullText.includes('html: <div id="quick-attrs"'), 'html snippet carries attributes');
     await closePanel(page);
   });
 
@@ -961,6 +1036,8 @@ async function cspFlow(name, gmShimChoice, expectMode) {
     await page.locator('.pt-panel.is-open').waitFor({ state: 'visible' });
     const panelBg = await page.locator('.pt-panel').evaluate((el) => getComputedStyle(el).backgroundColor);
     assert.equal(panelBg, 'rgb(255, 255, 255)', 'panel styles applied');
+    assert.equal((await page.locator('.pt-quick-item[data-pt-key="tag"] .pt-quick-val').textContent()).trim(), 'button', 'quick tab works under CSP');
+    await switchTo(page, '文本');
     const text = await preText(page);
     assert.ok(text.includes('selector: #csp-btn  (unique)'), 'snapshot built');
     await page.locator('.pt-actions .pt-btn--primary').click();
