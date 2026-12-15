@@ -39,6 +39,15 @@ npm run serve              # 默认监听 0.0.0.0:8787，可加参数：npm run 
 - **其他网络方案**：手机与电脑不在同一网络时，可把 `dist/pocket-devtools.user.js` 放到任意手机能访问的静态地址（Gist Raw、对象存储、临时隧道等），URL 以 `.user.js` 结尾即可在 Via 中打开安装。
 - 若 Via 打开链接后直接显示源码而不是安装页：确认地址以 `.user.js` 结尾（可带查询参数）、响应类型为 `text/javascript`，再回到索引页点按钮重新打开。
 
+### 通过 npm / CDN 安装（发布后可用）
+
+npm 包名为 `@zephyr.m/pocket-devtools`（作用域公开包）。发布后可以直接用 CDN 地址在 Via 中安装：
+
+- jsDelivr（锁定版本）：`https://cdn.jsdelivr.net/npm/@zephyr.m/pocket-devtools@1.1.1/dist/pocket-devtools.user.js`
+- unpkg：`https://unpkg.com/@zephyr.m/pocket-devtools@1.1.1/dist/pocket-devtools.user.js`
+
+把地址里的版本号换成新版本即可更新；`@latest` 会指向最新发布版本。npm 包只包含 `dist/pocket-devtools.user.js`、`README.md`、`LICENSE` 和 `package.json`，不含源码与测试。
+
 ### PC 端（仅用于简单测试）
 
 脚本只用了 `GM_setClipboard`、`GM_getValue`、`GM_setValue`、`GM_registerMenuCommand`、`GM_addStyle` 这几个各管理器都支持的标准 API，因此在桌面 Chrome / Edge / Firefox 上装 Tampermonkey 或 Violentmonkey 后，直接新建脚本粘贴 `dist/pocket-devtools.user.js` 即可运行：
@@ -191,6 +200,7 @@ npm run serve        # 临时 HTTP 服务，供手机 Via 通过网络下载安�
 npm run typecheck    # TypeScript 严格检查
 npx playwright install chromium   # 首次跑端到端测试前执行
 npm run test:e2e     # 41 个端到端用例（Chromium 无头 + GM API 模拟）
+npm pack --dry-run   # 预览将发布到 npm 的文件（prepack 会自动构建）
 ```
 
 端到端测试覆盖：悬浮球/遮罩/点选不误触页面、快捷复制条目（tag/完整标签/含子标签标记/id/name/class/data-*/aria-label 等与长值省略）、文本与 JSON 输出、剪贴板、面包屑、元素被移除的即时检测、抽屉高度拖拽与记忆（鼠标 + 触摸、上下限、展开/收起、低于最小高度即关闭且无吸附中间区）、面板顶部/底部停靠切换与顶部停靠时的反向拖拽、父级/子级/后代快捷导航（单选直达、多子级候选、深层后代树、面包屑自动滚到当前、桌面鼠标拖拽/滚轮横向平移、Shadow DOM 跨界、320px 窄屏不截断）、选择器回退（data-testid / 动态类名 / Tailwind 转义类名）、盒模型、设置切换、元素被移除提示、站点停用与菜单恢复、悬浮球拖拽、触摸滑动滚动与内部滚动容器、open/closed Shadow DOM、严格 CSP 下的 constructed stylesheet 与 Light DOM 降级。
