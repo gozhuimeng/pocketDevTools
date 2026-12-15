@@ -11,7 +11,7 @@ const minify = process.env.MINIFY === '1';
 const banner = `// ==UserScript==
 // @name         Pocket DevTools
 // @name:zh-CN   Pocket DevTools - 移动端元素检查器
-// @namespace    https://github.com/pocket-devtools
+// @namespace    https://github.com/gozhuimeng/pocketDevTools
 // @version      ${pkg.version}
 // @description  Mobile element inspector: tap an element to highlight it and copy its tag, unique selector, size, box model and key computed styles as text or JSON.
 // @description:zh-CN  移动端元素检查器：点选页面元素，高亮并复制标签、唯一选择器、尺寸、盒模型与关键计算样式（文本 / JSON）。
