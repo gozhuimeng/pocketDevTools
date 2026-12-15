@@ -39,14 +39,21 @@ npm run serve              # 默认监听 0.0.0.0:8787，可加参数：npm run 
 - **其他网络方案**：手机与电脑不在同一网络时，可把 `dist/pocket-devtools.user.js` 放到任意手机能访问的静态地址（Gist Raw、对象存储、临时隧道等），URL 以 `.user.js` 结尾即可在 Via 中打开安装。
 - 若 Via 打开链接后直接显示源码而不是安装页：确认地址以 `.user.js` 结尾（可带查询参数）、响应类型为 `text/javascript`，再回到索引页点按钮重新打开。
 
-### 通过 npm / CDN 安装（发布后可用）
+### 通过 npm / CDN 安装
 
-npm 包名为 `@zephyr.m/pocket-devtools`（作用域公开包）。发布后可以直接用 CDN 地址在 Via 中安装：
+npm 包：[@zephyr.m/pocket-devtools](https://www.npmjs.com/package/@zephyr.m/pocket-devtools)（公开作用域包）。
 
-- jsDelivr（锁定版本）：`https://cdn.jsdelivr.net/npm/@zephyr.m/pocket-devtools@1.1.1/dist/pocket-devtools.user.js`
+在 Via 中打开以下以 `.user.js` 结尾的地址即可安装或更新（默认跟随最新版本）：
+
+- jsDelivr：`https://cdn.jsdelivr.net/npm/@zephyr.m/pocket-devtools@latest/dist/pocket-devtools.user.js`
+- unpkg：`https://unpkg.com/@zephyr.m/pocket-devtools@latest/dist/pocket-devtools.user.js`
+
+也可以写完整版本号地址来安装或更新固定版本：
+
+- jsDelivr：`https://cdn.jsdelivr.net/npm/@zephyr.m/pocket-devtools@1.1.1/dist/pocket-devtools.user.js`
 - unpkg：`https://unpkg.com/@zephyr.m/pocket-devtools@1.1.1/dist/pocket-devtools.user.js`
 
-把地址里的版本号换成新版本即可更新；`@latest` 会指向最新发布版本。npm 包只包含 `dist/pocket-devtools.user.js`、`README.md`、`LICENSE` 和 `package.json`，不含源码与测试。
+说明：`@latest`（或省略版本号）会解析到最新发布的版本，但 CDN 可能有短暂缓存延迟，刚发版后如果仍是旧版可稍等或临时使用固定版本号。npm 包只包含 `dist/pocket-devtools.user.js`、`README.md`、`LICENSE` 和 `package.json`，不含源码与测试。
 
 ### PC 端（仅用于简单测试）
 
