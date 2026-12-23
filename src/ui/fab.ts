@@ -14,6 +14,10 @@ export interface FabOptions {
 
 const SIZE = 46;
 const EDGE = 10;
+/** How much of the collapsed handle is tucked beyond the screen edge. */
+const COLLAPSED_HIDDEN = 18;
+/** Idle time before an expanded ball collapses back to its edge handle. */
+const COLLAPSE_DELAY = 4000;
 
 function createFabIcon(): SVGSVGElement {
   const NS = 'http://www.w3.org/2000/svg';
@@ -43,9 +47,12 @@ export class Fab {
   readonly el: HTMLButtonElement;
   private pos: FabPosition;
   private visible = false;
+  private collapsed = true;
+  private collapseTimer = 0;
   private pointerId: number | null = null;
   private dragging = false;
   private moved = false;
+  private wasCollapsedAtDown = false;
   private startX = 0;
   private startY = 0;
   private startLeft = 0;
@@ -58,10 +65,9 @@ export class Fab {
     this.el = document.createElement('button');
     this.el.type = 'button';
     this.el.className = 'pt-fab';
-    this.el.setAttribute('aria-label', '元素选择器');
-    this.el.setAttribute('title', '元素选择器');
     this.el.appendChild(createFabIcon());
     opts.root.appendChild(this.el);
+    this.syncClasses();
 
     this.el.addEventListener('pointerdown', this.onPointerDown);
     this.el.addEventListener('pointermove', this.onPointerMove);
@@ -78,6 +84,49 @@ export class Fab {
     this.layout();
   }
 
+  private syncClasses(): void {
+    this.el.classList.toggle('is-collapsed', this.collapsed);
+    this.el.classList.toggle('is-side-left', this.pos.side === 'left');
+    this.el.classList.toggle('is-side-right', this.pos.side === 'right');
+    const label = this.collapsed ? '展开悬浮球' : '元素选择器';
+    this.el.setAttribute('aria-label', label);
+    this.el.setAttribute('title', label);
+  }
+
+  private clearCollapseTimer(): void {
+    if (this.collapseTimer) {
+      window.clearTimeout(this.collapseTimer);
+      this.collapseTimer = 0;
+    }
+  }
+
+  private scheduleCollapse(): void {
+    this.clearCollapseTimer();
+    if (!this.visible || this.collapsed || this.pointerId !== null) return;
+    this.collapseTimer = window.setTimeout(() => {
+      this.collapseTimer = 0;
+      if (this.visible && !this.collapsed && this.pointerId === null) this.collapse();
+    }, COLLAPSE_DELAY);
+  }
+
+  private expand(layoutNow = true): void {
+    this.clearCollapseTimer();
+    if (this.collapsed) {
+      this.collapsed = false;
+      this.syncClasses();
+    }
+    if (layoutNow && this.pointerId === null) this.layout();
+    if (this.pointerId === null) this.scheduleCollapse();
+  }
+
+  private collapse(): void {
+    this.clearCollapseTimer();
+    if (this.collapsed) return;
+    this.collapsed = true;
+    this.syncClasses();
+    this.layout();
+  }
+
   private computeTop(): number {
     const h = window.innerHeight || document.documentElement.clientHeight || 640;
     return clamp(this.pos.yRatio * h - SIZE / 2, EDGE, Math.max(EDGE, h - SIZE - EDGE));
@@ -85,6 +134,9 @@ export class Fab {
 
   private computeLeft(): number {
     const w = window.innerWidth || document.documentElement.clientWidth || 360;
+    if (this.collapsed) {
+      return this.pos.side === 'left' ? -COLLAPSED_HIDDEN : w - SIZE + COLLAPSED_HIDDEN;
+    }
     return this.pos.side === 'left' ? EDGE : Math.max(EDGE, w - SIZE - EDGE);
   }
 
@@ -101,13 +153,18 @@ export class Fab {
 
   setPosition(pos: FabPosition): void {
     this.pos = { side: pos.side, yRatio: pos.yRatio };
+    this.syncClasses();
     window.requestAnimationFrame(() => this.layout());
   }
 
   setVisible(visible: boolean): void {
+    this.clearCollapseTimer();
     this.visible = visible;
     this.el.classList.toggle('is-visible', visible);
     if (visible) {
+      // Every fresh appearance starts as the compact edge handle.
+      this.collapsed = true;
+      this.syncClasses();
       this.layout();
     } else {
       this.cancelDrag();
@@ -129,6 +186,7 @@ export class Fab {
     this.pointerId = null;
     this.dragging = false;
     this.moved = false;
+    this.wasCollapsedAtDown = false;
     this.el.classList.remove('is-dragging');
   }
 
@@ -137,9 +195,11 @@ export class Fab {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
+    this.clearCollapseTimer();
     this.pointerId = e.pointerId;
     this.dragging = false;
     this.moved = false;
+    this.wasCollapsedAtDown = this.collapsed;
     this.startX = e.clientX;
     this.startY = e.clientY;
     const rect = this.el.getBoundingClientRect();
@@ -162,6 +222,7 @@ export class Fab {
       this.moved = true;
       this.dragging = true;
       this.el.classList.add('is-dragging');
+      if (this.collapsed) this.expand(false);
     }
     if (!this.dragging) return;
     const w = window.innerWidth || 360;
@@ -176,6 +237,7 @@ export class Fab {
     e.preventDefault();
     e.stopPropagation();
     const wasDragging = this.dragging;
+    const wasCollapsed = this.wasCollapsedAtDown;
     try {
       this.el.releasePointerCapture(e.pointerId);
     } catch {
@@ -184,6 +246,7 @@ export class Fab {
     this.pointerId = null;
     this.dragging = false;
     this.moved = false;
+    this.wasCollapsedAtDown = false;
     this.el.classList.remove('is-dragging');
     if (wasDragging) {
       const rect = this.el.getBoundingClientRect();
@@ -201,9 +264,15 @@ export class Fab {
         side,
         yRatio: clamp((rect.top + SIZE / 2) / h, 0.04, 0.96),
       };
+      this.syncClasses();
       this.opts.onMove({ ...this.pos });
+      this.scheduleCollapse();
+    } else if (wasCollapsed) {
+      // First tap only slides the handle out; the next tap starts picking.
+      this.expand();
     } else {
       this.opts.onActivate();
+      this.scheduleCollapse();
     }
   };
 
@@ -218,6 +287,7 @@ export class Fab {
   };
 
   destroy(): void {
+    this.clearCollapseTimer();
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('orientationchange', this.onResize);
     this.el.remove();

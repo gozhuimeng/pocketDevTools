@@ -139,7 +139,24 @@ async function pageCenter(page, selector) {
 }
 
 async function tapFab(page) {
-  await page.locator('.pt-fab').click();
+  const fab = page.locator('.pt-fab');
+  if (await fab.evaluate((el) => el.classList.contains('is-collapsed'))) {
+    await fab.click();
+    await page.waitForTimeout(220);
+  }
+  await fab.click();
+  await page.locator('.pt-overlay.is-active').waitFor({ state: 'visible', timeout: 2000 });
+}
+
+async function tapFabTouch(page) {
+  const fab = page.locator('.pt-fab');
+  if (await fab.evaluate((el) => el.classList.contains('is-collapsed'))) {
+    const box = await fab.boundingBox();
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    await page.waitForTimeout(220);
+  }
+  const box = await fab.boundingBox();
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
   await page.locator('.pt-overlay.is-active').waitFor({ state: 'visible', timeout: 2000 });
 }
 
@@ -204,12 +221,23 @@ async function basicFlow() {
   await page.goto(`${base}/basic.html`);
   await inject(page);
 
-  await test('fab is visible at right edge and overlay opens on click', async () => {
+  await test('fab starts collapsed, tap expands, second tap opens overlay', async () => {
     const fab = page.locator('.pt-fab');
     assert.equal(await fab.isVisible(), true);
-    const box = await fab.boundingBox();
-    assert.ok(box.x > VIEW.width - 70, `fab x=${box.x}`);
-    assert.equal(Math.round(box.width), 46);
+    assert.equal(await fab.evaluate((el) => el.classList.contains('is-collapsed')), true);
+    assert.equal(await fab.getAttribute('aria-label'), '展开悬浮球');
+    let box = await fab.boundingBox();
+    assert.ok(box.x > VIEW.width - 35, `collapsed handle hugs right edge, x=${box.x}`);
+    assert.equal(Math.round(box.height), 46);
+
+    await fab.click();
+    await page.waitForTimeout(230);
+    assert.equal(await fab.evaluate((el) => el.classList.contains('is-collapsed')), false);
+    assert.equal(await fab.getAttribute('aria-label'), '元素选择器');
+    box = await fab.boundingBox();
+    assert.ok(box.x < VIEW.width - 50, `expanded ball slides into view, x=${box.x}`);
+    assert.equal(await page.locator('.pt-overlay.is-active').count(), 0, 'first tap only expands');
+
     await fab.click();
     await page.locator('.pt-overlay.is-active').waitFor({ state: 'visible' });
     assert.equal(await fab.isVisible(), false);
@@ -913,6 +941,19 @@ async function basicFlow() {
     assert.equal(stored.fabVisible, true);
   });
 
+  await test('expanded fab auto-collapses after idle and can be expanded again', async () => {
+    const fab = page.locator('.pt-fab');
+    assert.equal(await fab.evaluate((el) => el.classList.contains('is-collapsed')), true);
+    await fab.click();
+    await page.waitForTimeout(230);
+    assert.equal(await fab.evaluate((el) => el.classList.contains('is-collapsed')), false);
+    await page.waitForTimeout(4300);
+    assert.equal(await fab.evaluate((el) => el.classList.contains('is-collapsed')), true);
+    assert.equal(await fab.getAttribute('aria-label'), '展开悬浮球');
+    const box = await fab.boundingBox();
+    assert.ok(box.x > VIEW.width - 35, `auto-collapsed back to edge, x=${box.x}`);
+  });
+
   await test('floating button can be dragged to the left edge and position is saved', async () => {
     const fab = page.locator('.pt-fab');
     const box = await fab.boundingBox();
@@ -924,6 +965,11 @@ async function basicFlow() {
     await page.mouse.move(40, 420, { steps: 6 });
     await page.mouse.up();
     await page.waitForTimeout(260);
+    assert.equal(
+      await fab.evaluate((el) => el.classList.contains('is-collapsed')),
+      false,
+      'dragging expands the ball and it stays expanded briefly',
+    );
     const after = await fab.boundingBox();
     assert.ok(after.x < 20, `fab snapped left, x=${after.x}`);
     const stored = JSON.parse(await page.evaluate(() => window.__gmStore['pocket-devtools:settings']));
@@ -964,9 +1010,7 @@ async function touchFlow() {
   }
 
   await test('touch: tap FAB, drag scrolls the page, tap picks without page clicks', async () => {
-    const fabBox = await page.locator('.pt-fab').boundingBox();
-    await page.touchscreen.tap(fabBox.x + 23, fabBox.y + 23);
-    await page.locator('.pt-overlay.is-active').waitFor({ state: 'visible' });
+    await tapFabTouch(page);
 
     const before = await page.evaluate(() => window.scrollY);
     await touchDrag(200, 560, 200, 380);
@@ -1013,9 +1057,7 @@ async function touchFlow() {
   });
 
   await test('touch: dragging inside an inner scroll container scrolls it first', async () => {
-    const fabBox = await page.locator('.pt-fab').boundingBox();
-    await page.touchscreen.tap(fabBox.x + 23, fabBox.y + 23);
-    await page.locator('.pt-overlay.is-active').waitFor({ state: 'visible' });
+    await tapFabTouch(page);
     const box = await page.locator('#scroll-box').boundingBox();
     // make sure the box is inside the viewport
     await page.evaluate(() => document.getElementById('scroll-box').scrollIntoView({ block: 'center' }));
@@ -1066,13 +1108,16 @@ async function touchFlow() {
     await page.locator('.pt-overlay.is-active').waitFor({ state: 'detached', timeout: 2000 }).catch(() => {});
     assert.equal(await page.locator('.pt-overlay.is-active').count(), 0);
     await page.locator('.pt-fab.is-visible').waitFor({ state: 'visible' });
+    assert.equal(
+      await page.locator('.pt-fab').evaluate((el) => el.classList.contains('is-collapsed')),
+      true,
+      'fab returns collapsed after leaving pick mode',
+    );
   });
 
   await test('touch: pulling the drawer handle far down closes and exits', async () => {
     await page.evaluate(() => window.scrollTo(0, 0));
-    const fabBox = await page.locator('.pt-fab').boundingBox();
-    await page.touchscreen.tap(fabBox.x + 23, fabBox.y + 23);
-    await page.locator('.pt-overlay.is-active').waitFor({ state: 'visible' });
+    await tapFabTouch(page);
     const target = await pageCenter(page, '#submit-btn');
     await page.touchscreen.tap(target.x, target.y);
     await page.locator('.pt-panel.is-open').waitFor({ state: 'visible' });
@@ -1233,8 +1278,7 @@ async function cspFlow(name, gmShimChoice, expectMode) {
     const box = await fab.boundingBox();
     assert.ok(box.x > VIEW.width - 70, `fab positioned at right edge, x=${box.x}`);
 
-    await fab.click();
-    await page.locator('.pt-overlay.is-active').waitFor({ state: 'visible' });
+    await tapFab(page);
     const hint = await page.locator('.pt-hint').boundingBox();
     assert.ok(hint && hint.y < 40, 'hint bar positioned at top');
     const target = await pageCenter(page, '#csp-btn');
