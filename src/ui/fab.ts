@@ -14,10 +14,10 @@ export interface FabOptions {
 
 const SIZE = 46;
 const EDGE = 10;
-/** How much of the collapsed handle is tucked beyond the screen edge. */
-const COLLAPSED_HIDDEN = 18;
+/** How much of the collapsed handle is tucked beyond the screen edge (46 - 24 = 22px visible). */
+const COLLAPSED_HIDDEN = 24;
 /** Idle time before an expanded ball collapses back to its edge handle. */
-const COLLAPSE_DELAY = 4000;
+const COLLAPSE_DELAY = 2500;
 
 function createFabIcon(): SVGSVGElement {
   const NS = 'http://www.w3.org/2000/svg';

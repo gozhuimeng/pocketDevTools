@@ -195,21 +195,21 @@ export const UI_CSS = `
   display: flex;
 }
 .pt-ui .pt-fab.is-collapsed {
-  opacity: 0.72;
-  border-radius: 14px 0 0 14px;
+  opacity: 0.55;
+  border-radius: 12px 0 0 12px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22), 0 0 0 1px rgba(255, 255, 255, 0.16) inset;
   justify-content: flex-start;
-  padding-left: 5px;
+  padding-left: 3px;
 }
 .pt-ui .pt-fab.is-collapsed.is-side-left {
-  border-radius: 0 14px 14px 0;
+  border-radius: 0 12px 12px 0;
   justify-content: flex-end;
   padding-left: 0;
-  padding-right: 5px;
+  padding-right: 3px;
 }
 .pt-ui .pt-fab.is-collapsed svg {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
 }
 .pt-ui .pt-fab.is-dragging {
   transition: none;

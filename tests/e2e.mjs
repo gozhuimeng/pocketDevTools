@@ -12,6 +12,8 @@ const fixturesDir = path.join(rootDir, 'tests/fixtures');
 const scriptSource = fs.readFileSync(path.join(rootDir, 'dist/pocket-devtools.user.js'), 'utf8');
 const VIEW = { width: 390, height: 844 };
 const MIN_PANEL = Math.min(170, Math.round(VIEW.height * 0.425));
+/** Visible width of the collapsed edge handle (46px ball tucked 24px off-screen). */
+const FAB_VISIBLE = 22;
 
 // ---------------------------------------------------------------------------
 // Fixture server
@@ -138,10 +140,18 @@ async function pageCenter(page, selector) {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
+async function collapsedFabPoint(fab) {
+  const box = await fab.boundingBox();
+  const sideLeft = await fab.evaluate((el) => el.classList.contains('is-side-left'));
+  const x = sideLeft ? box.x + box.width - FAB_VISIBLE / 2 : box.x + FAB_VISIBLE / 2;
+  return { x, y: box.y + box.height / 2 };
+}
+
 async function tapFab(page) {
   const fab = page.locator('.pt-fab');
   if (await fab.evaluate((el) => el.classList.contains('is-collapsed'))) {
-    await fab.click();
+    const pt = await collapsedFabPoint(fab);
+    await page.mouse.click(pt.x, pt.y);
     await page.waitForTimeout(220);
   }
   await fab.click();
@@ -151,8 +161,8 @@ async function tapFab(page) {
 async function tapFabTouch(page) {
   const fab = page.locator('.pt-fab');
   if (await fab.evaluate((el) => el.classList.contains('is-collapsed'))) {
-    const box = await fab.boundingBox();
-    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    const pt = await collapsedFabPoint(fab);
+    await page.touchscreen.tap(pt.x, pt.y);
     await page.waitForTimeout(220);
   }
   const box = await fab.boundingBox();
@@ -227,10 +237,11 @@ async function basicFlow() {
     assert.equal(await fab.evaluate((el) => el.classList.contains('is-collapsed')), true);
     assert.equal(await fab.getAttribute('aria-label'), '展开悬浮球');
     let box = await fab.boundingBox();
-    assert.ok(box.x > VIEW.width - 35, `collapsed handle hugs right edge, x=${box.x}`);
+    assert.ok(box.x > VIEW.width - 30, `collapsed handle hugs right edge, x=${box.x}`);
     assert.equal(Math.round(box.height), 46);
 
-    await fab.click();
+    const pt = await collapsedFabPoint(fab);
+    await page.mouse.click(pt.x, pt.y);
     await page.waitForTimeout(230);
     assert.equal(await fab.evaluate((el) => el.classList.contains('is-collapsed')), false);
     assert.equal(await fab.getAttribute('aria-label'), '元素选择器');
@@ -944,21 +955,20 @@ async function basicFlow() {
   await test('expanded fab auto-collapses after idle and can be expanded again', async () => {
     const fab = page.locator('.pt-fab');
     assert.equal(await fab.evaluate((el) => el.classList.contains('is-collapsed')), true);
-    await fab.click();
+    const pt = await collapsedFabPoint(fab);
+    await page.mouse.click(pt.x, pt.y);
     await page.waitForTimeout(230);
     assert.equal(await fab.evaluate((el) => el.classList.contains('is-collapsed')), false);
-    await page.waitForTimeout(4300);
+    await page.waitForTimeout(2750);
     assert.equal(await fab.evaluate((el) => el.classList.contains('is-collapsed')), true);
     assert.equal(await fab.getAttribute('aria-label'), '展开悬浮球');
     const box = await fab.boundingBox();
-    assert.ok(box.x > VIEW.width - 35, `auto-collapsed back to edge, x=${box.x}`);
+    assert.ok(box.x > VIEW.width - 30, `auto-collapsed back to edge, x=${box.x}`);
   });
 
   await test('floating button can be dragged to the left edge and position is saved', async () => {
     const fab = page.locator('.pt-fab');
-    const box = await fab.boundingBox();
-    const sx = box.x + box.width / 2;
-    const sy = box.y + box.height / 2;
+    const { x: sx, y: sy } = await collapsedFabPoint(fab);
     await page.mouse.move(sx, sy);
     await page.mouse.down();
     await page.mouse.move(sx - 80, sy - 40, { steps: 4 });
