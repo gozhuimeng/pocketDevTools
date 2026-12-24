@@ -196,19 +196,7 @@ export const UI_CSS = `
 }
 .pt-ui .pt-fab.is-collapsed {
   opacity: 0.55;
-  border-radius: 50%;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22), 0 0 0 1px rgba(255, 255, 255, 0.16) inset;
-  justify-content: flex-start;
-  padding-left: 2px;
-}
-.pt-ui .pt-fab.is-collapsed.is-side-left {
-  justify-content: flex-end;
-  padding-left: 0;
-  padding-right: 2px;
-}
-.pt-ui .pt-fab.is-collapsed svg {
-  width: 16px;
-  height: 16px;
 }
 .pt-ui .pt-fab.is-dragging {
   transition: none;
