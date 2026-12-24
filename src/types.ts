@@ -7,6 +7,10 @@ export interface Settings {
   stripUrlQuery: boolean;
   showBoxModel: boolean;
   fabVisible: boolean;
+  /** Opacity of the collapsed floating-button handle (0.2 - 1). */
+  fabCollapsedOpacity: number;
+  /** Idle milliseconds before an expanded floating button collapses (500 - 15000). */
+  fabAutoCollapseMs: number;
   disabledSites: string[];
   fab: { side: 'left' | 'right'; yRatio: number };
   /** Panel height as a ratio of the viewport height (0.2 - 0.95). */
@@ -21,6 +25,8 @@ export const DEFAULT_SETTINGS: Settings = {
   stripUrlQuery: true,
   showBoxModel: true,
   fabVisible: true,
+  fabCollapsedOpacity: 0.55,
+  fabAutoCollapseMs: 2500,
   disabledSites: [],
   fab: { side: 'right', yRatio: 0.62 },
   panelRatio: 0.55,

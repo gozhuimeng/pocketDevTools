@@ -927,6 +927,28 @@ export class Panel {
       ),
     );
 
+    const opacityPct = Math.round(s.fabCollapsedOpacity * 100);
+    box.appendChild(
+      this.setRow(
+        '收起透明度',
+        '贴边收起时的不透明度，数值越低越透明（默认 55%）。',
+        this.rangeSetting(20, 100, 5, opacityPct, (v) => `${v}%`, '收起透明度', (v) => {
+          this.deps.updateSettings({ fabCollapsedOpacity: v / 100 });
+        }),
+      ),
+    );
+
+    const collapseSec = s.fabAutoCollapseMs / 1000;
+    box.appendChild(
+      this.setRow(
+        '自动收起时间',
+        '悬浮球展开后闲置多久自动收回贴边（默认 2.5 秒）。',
+        this.rangeSetting(0.5, 15, 0.5, collapseSec, (v) => `${v.toFixed(1)} 秒`, '自动收起时间', (v) => {
+          this.deps.updateSettings({ fabAutoCollapseMs: Math.round(v * 1000) });
+        }),
+      ),
+    );
+
     const disabled = s.disabledSites.indexOf(siteKey()) >= 0;
     const siteBtn = h(
       'button',
@@ -975,6 +997,36 @@ export class Panel {
       btn.addEventListener('click', () => onPick(index));
       wrap.appendChild(btn);
     });
+    return wrap;
+  }
+
+  private rangeSetting(
+    min: number,
+    max: number,
+    step: number,
+    value: number,
+    format: (value: number) => string,
+    label: string,
+    onInput: (value: number) => void,
+  ): HTMLElement {
+    const wrap = h('div', 'pt-set-range');
+    const input = document.createElement('input');
+    input.type = 'range';
+    input.className = 'pt-range';
+    input.min = String(min);
+    input.max = String(max);
+    input.step = String(step);
+    input.value = String(value);
+    input.setAttribute('aria-label', label);
+    const out = h('span', 'pt-set-range-val', format(value));
+    input.addEventListener('input', () => {
+      const next = Number(input.value);
+      if (!isFinite(next)) return;
+      out.textContent = format(next);
+      onInput(next);
+    });
+    wrap.appendChild(input);
+    wrap.appendChild(out);
     return wrap;
   }
 

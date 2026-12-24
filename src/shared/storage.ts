@@ -59,6 +59,14 @@ function sanitizeSettings(input: Partial<Settings>): Settings {
     stripUrlQuery: input.stripUrlQuery !== false,
     showBoxModel: input.showBoxModel !== false,
     fabVisible: input.fabVisible !== false,
+    fabCollapsedOpacity:
+      typeof input.fabCollapsedOpacity === 'number' && isFinite(input.fabCollapsedOpacity)
+        ? Math.min(1, Math.max(0.2, input.fabCollapsedOpacity))
+        : base.fabCollapsedOpacity,
+    fabAutoCollapseMs:
+      typeof input.fabAutoCollapseMs === 'number' && isFinite(input.fabAutoCollapseMs)
+        ? Math.min(15000, Math.max(500, Math.round(input.fabAutoCollapseMs)))
+        : base.fabAutoCollapseMs,
     disabledSites: Array.isArray(input.disabledSites)
       ? input.disabledSites.filter((s): s is string => typeof s === 'string')
       : [],

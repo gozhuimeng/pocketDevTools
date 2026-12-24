@@ -8,6 +8,8 @@ export interface FabPosition {
 export interface FabOptions {
   root: ParentNode;
   initial: FabPosition;
+  collapsedOpacity: number;
+  collapseDelayMs: number;
   onActivate(): void;
   onMove(pos: FabPosition): void;
 }
@@ -16,8 +18,6 @@ const SIZE = 46;
 const EDGE = 10;
 /** How much of the collapsed handle is tucked beyond the screen edge (46 - 26 = 20px visible). */
 const COLLAPSED_HIDDEN = 26;
-/** Idle time before an expanded ball collapses back to its edge handle. */
-const COLLAPSE_DELAY = 2500;
 
 function createFabIcon(): SVGSVGElement {
   const NS = 'http://www.w3.org/2000/svg';
@@ -49,6 +49,8 @@ export class Fab {
   private visible = false;
   private collapsed = true;
   private collapseTimer = 0;
+  private collapsedOpacity: number;
+  private collapseDelayMs: number;
   private pointerId: number | null = null;
   private dragging = false;
   private moved = false;
@@ -62,10 +64,13 @@ export class Fab {
   constructor(opts: FabOptions) {
     this.opts = opts;
     this.pos = { side: opts.initial.side, yRatio: opts.initial.yRatio };
+    this.collapsedOpacity = clamp(opts.collapsedOpacity, 0.2, 1);
+    this.collapseDelayMs = clamp(opts.collapseDelayMs, 500, 15000);
     this.el = document.createElement('button');
     this.el.type = 'button';
     this.el.className = 'pt-fab';
     this.el.appendChild(createFabIcon());
+    this.el.style.setProperty('--pt-fab-collapsed-opacity', String(this.collapsedOpacity));
     opts.root.appendChild(this.el);
     this.syncClasses();
 
@@ -106,7 +111,7 @@ export class Fab {
     this.collapseTimer = window.setTimeout(() => {
       this.collapseTimer = 0;
       if (this.visible && !this.collapsed && this.pointerId === null) this.collapse();
-    }, COLLAPSE_DELAY);
+    }, this.collapseDelayMs);
   }
 
   private expand(layoutNow = true): void {
@@ -155,6 +160,18 @@ export class Fab {
     this.pos = { side: pos.side, yRatio: pos.yRatio };
     this.syncClasses();
     window.requestAnimationFrame(() => this.layout());
+  }
+
+  setCollapsedOpacity(opacity: number): void {
+    if (!isFinite(opacity)) return;
+    this.collapsedOpacity = clamp(opacity, 0.2, 1);
+    this.el.style.setProperty('--pt-fab-collapsed-opacity', String(this.collapsedOpacity));
+  }
+
+  setCollapseDelay(ms: number): void {
+    if (!isFinite(ms)) return;
+    this.collapseDelayMs = clamp(ms, 500, 15000);
+    if (this.visible && !this.collapsed && this.pointerId === null) this.scheduleCollapse();
   }
 
   setVisible(visible: boolean): void {

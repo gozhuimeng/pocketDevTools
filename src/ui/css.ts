@@ -195,7 +195,7 @@ export const UI_CSS = `
   display: flex;
 }
 .pt-ui .pt-fab.is-collapsed {
-  opacity: 0.55;
+  opacity: var(--pt-fab-collapsed-opacity, 0.55);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22), 0 0 0 1px rgba(255, 255, 255, 0.16) inset;
 }
 .pt-ui .pt-fab.is-dragging {
@@ -837,6 +837,32 @@ export const UI_CSS = `
   color: #b91c1c;
   border-color: #fecaca;
   background: #fef2f2;
+}
+.pt-ui .pt-set-range {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 140px;
+}
+.pt-ui .pt-range {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  margin: 0;
+  accent-color: #2563eb;
+  pointer-events: auto;
+  touch-action: pan-y;
+  cursor: pointer;
+}
+.pt-ui .pt-set-range-val {
+  flex: none;
+  min-width: 42px;
+  text-align: right;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: #374151;
+  pointer-events: none;
 }
 
 /* ---------- toast ---------- */

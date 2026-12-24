@@ -114,6 +114,8 @@ class PocketDevToolsApp {
     this.fab = new Fab({
       root,
       initial: this.settings.fab,
+      collapsedOpacity: this.settings.fabCollapsedOpacity,
+      collapseDelayMs: this.settings.fabAutoCollapseMs,
       onActivate: () => this.startPicking(),
       onMove: (pos) => {
         this.settings.fab = pos;
@@ -252,8 +254,21 @@ class PocketDevToolsApp {
     };
     saveSettings(this.settings);
     this.highlighter?.setShowBoxModel(this.settings.showBoxModel);
+    this.fab?.setCollapsedOpacity(this.settings.fabCollapsedOpacity);
+    this.fab?.setCollapseDelay(this.settings.fabAutoCollapseMs);
     this.syncFabVisibility();
-    if (this.selected && this.selected.isConnected && this.panel?.isOpen()) {
+    const affectsPanel =
+      'detail' in patch ||
+      'includeHtml' in patch ||
+      'stripUrlQuery' in patch ||
+      'showBoxModel' in patch ||
+      'panelDock' in patch;
+    if (
+      affectsPanel &&
+      this.selected &&
+      this.selected.isConnected &&
+      this.panel?.isOpen()
+    ) {
       const snapshot = buildSnapshot(this.selected, this.settings);
       const chain = getAncestorChain(this.selected);
       this.panel.update(snapshot, this.selected, chain);

@@ -966,6 +966,42 @@ async function basicFlow() {
     assert.ok(box.x > VIEW.width - 30, `auto-collapsed back to edge, x=${box.x}`);
   });
 
+  await test('settings: fab collapsed opacity and auto-collapse delay are configurable', async () => {
+    await pickSelector(page, '#card');
+    await openSettings(page);
+    const opRow = await settingRow(page, '收起透明度');
+    const timeRow = await settingRow(page, '自动收起时间');
+    const opInput = opRow.locator('input[type="range"]');
+    const timeInput = timeRow.locator('input[type="range"]');
+    assert.equal(await opInput.inputValue(), '55');
+    assert.equal(await timeInput.inputValue(), '2.5');
+    await opInput.evaluate((el) => {
+      el.value = '40';
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await timeInput.evaluate((el) => {
+      el.value = '1';
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    assert.equal((await opRow.locator('.pt-set-range-val').textContent()).trim(), '40%');
+    assert.equal((await timeRow.locator('.pt-set-range-val').textContent()).trim(), '1.0 秒');
+    const stored = JSON.parse(await page.evaluate(() => window.__gmStore['pocket-devtools:settings']));
+    assert.equal(stored.fabCollapsedOpacity, 0.4);
+    assert.equal(stored.fabAutoCollapseMs, 1000);
+
+    await closePanel(page);
+    const fab = page.locator('.pt-fab');
+    await fab.waitFor({ state: 'visible' });
+    await page.waitForTimeout(240);
+    assert.equal(await fab.evaluate((el) => getComputedStyle(el).opacity), '0.4');
+    const pt = await collapsedFabPoint(fab);
+    await page.mouse.click(pt.x, pt.y);
+    await page.waitForTimeout(230);
+    assert.equal(await fab.evaluate((el) => el.classList.contains('is-collapsed')), false);
+    await page.waitForTimeout(1300);
+    assert.equal(await fab.evaluate((el) => el.classList.contains('is-collapsed')), true);
+  });
+
   await test('floating button can be dragged to the left edge and position is saved', async () => {
     const fab = page.locator('.pt-fab');
     const { x: sx, y: sy } = await collapsedFabPoint(fab);
