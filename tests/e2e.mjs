@@ -12,8 +12,8 @@ const fixturesDir = path.join(rootDir, 'tests/fixtures');
 const scriptSource = fs.readFileSync(path.join(rootDir, 'dist/pocket-devtools.user.js'), 'utf8');
 const VIEW = { width: 390, height: 844 };
 const MIN_PANEL = Math.min(170, Math.round(VIEW.height * 0.425));
-/** Visible width of the collapsed edge handle (46px ball tucked 24px off-screen). */
-const FAB_VISIBLE = 22;
+/** Visible width of the collapsed edge handle (46px ball tucked 26px off-screen). */
+const FAB_VISIBLE = 20;
 
 // ---------------------------------------------------------------------------
 // Fixture server

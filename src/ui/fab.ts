@@ -14,8 +14,8 @@ export interface FabOptions {
 
 const SIZE = 46;
 const EDGE = 10;
-/** How much of the collapsed handle is tucked beyond the screen edge (46 - 24 = 22px visible). */
-const COLLAPSED_HIDDEN = 24;
+/** How much of the collapsed handle is tucked beyond the screen edge (46 - 26 = 20px visible). */
+const COLLAPSED_HIDDEN = 26;
 /** Idle time before an expanded ball collapses back to its edge handle. */
 const COLLAPSE_DELAY = 2500;
 
