@@ -53,7 +53,7 @@ npm 包：[@zephyr.m/pocket-devtools](https://www.npmjs.com/package/@zephyr.m/po
 - jsDelivr：`https://cdn.jsdelivr.net/npm/@zephyr.m/pocket-devtools@1.1.2/dist/pocket-devtools.user.js`
 - unpkg：`https://unpkg.com/@zephyr.m/pocket-devtools@1.1.2/dist/pocket-devtools.user.js`
 
-说明：`@latest`（或省略版本号）会解析到最新发布的版本，但 CDN 可能有短暂缓存延迟，刚发版后如果仍是旧版可稍等或临时使用固定版本号。npm 包只包含 `dist/pocket-devtools.user.js`、`README.md`、`LICENSE` 和 `package.json`，不含源码与测试。
+说明：`@latest`（或省略版本号）会解析到最新发布的版本，但 CDN 可能有短暂缓存延迟，刚发版后如果仍是旧版可稍等或临时使用固定版本号。npm 包只包含 `dist/pocket-devtools.user.js`、`README.md`、`LICENSE`、`CHANGELOG.md` 和 `package.json`，不含源码与测试。
 
 ### PC 端（仅用于简单测试）
 
@@ -222,6 +222,7 @@ npm pack --dry-run   # 预览将发布到 npm 的文件（prepack 会自动构�
 
 ```text
 LICENSE                   MIT 开源许可证
+CHANGELOG.md              版本更新日志
 build.mjs                 esbuild 构建脚本（生成 UserScript 头部）
 scripts/
   serve.mjs               手机安装用的临时 HTTP 服务（WSL 端口转发提示）
@@ -274,6 +275,10 @@ tests/
 - [ ] 打开一个使用 Tailwind / CSS Modules 的网页，选择器能唯一命中（或回退到结构路径）
 - [ ] 打开一个严格 CSP 站点（如 GitHub），检查悬浮球、面板样式是否正常（若异常请反馈站点地址）
 - [ ] 用系统返回键/手势退出选择模式后的页面状态正常（建议用提示条「退出」）
+
+## 更新日志
+
+版本变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 许可证
 

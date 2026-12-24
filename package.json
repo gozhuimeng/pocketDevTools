@@ -23,7 +23,8 @@
     "selector"
   ],
   "files": [
-    "dist/pocket-devtools.user.js"
+    "dist/pocket-devtools.user.js",
+    "CHANGELOG.md"
   ],
   "unpkg": "dist/pocket-devtools.user.js",
   "jsdelivr": "dist/pocket-devtools.user.js",
