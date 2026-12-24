@@ -595,12 +595,12 @@ export class Panel {
   private toggleSettings(): void {
     this.settingsOpen = !this.settingsOpen;
     this.el.classList.toggle('is-settings', this.settingsOpen);
-    this.settingsBtn.classList.toggle('is-active', this.settingsOpen);
     if (this.settingsOpen) {
       this.closeChildrenChooser();
       this.exitTree();
       this.renderSettings();
     }
+    this.renderTabs();
   }
 
   private setFormat(format: OutputFormat): void {
@@ -762,9 +762,11 @@ export class Panel {
   }
 
   private renderTabs(): void {
-    this.quickTab.classList.toggle('is-active', this.format === 'quick');
-    this.textTab.classList.toggle('is-active', this.format === 'text');
-    this.jsonTab.classList.toggle('is-active', this.format === 'json');
+    const showFormat = !this.settingsOpen;
+    this.quickTab.classList.toggle('is-active', showFormat && this.format === 'quick');
+    this.textTab.classList.toggle('is-active', showFormat && this.format === 'text');
+    this.jsonTab.classList.toggle('is-active', showFormat && this.format === 'json');
+    this.settingsBtn.classList.toggle('is-active', this.settingsOpen);
     this.copyBtn.textContent =
       this.format === 'json' ? '复制 JSON' : this.format === 'text' ? '复制文本' : '复制完整文本';
   }

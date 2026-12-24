@@ -867,6 +867,13 @@ async function basicFlow() {
     assert.equal(snap.url, `${base}/basic.html`, 'query/hash stripped by default');
 
     await openSettings(page);
+    assert.equal(await page.locator('.pt-tabs .pt-tab.is-active').count(), 1, 'only settings tab is active');
+    assert.equal((await page.locator('.pt-tabs .pt-tab.is-active').textContent()).trim(), '设置');
+    assert.equal(
+      await page.locator('.pt-tab').filter({ hasText: '快捷' }).evaluate((el) => el.classList.contains('is-active')),
+      false,
+      'quick tab is no longer highlighted while settings is open',
+    );
     // URL strip off
     const urlRow = await settingRow(page, 'URL 去掉参数');
     await urlRow.locator('.pt-switch').click();
