@@ -50,8 +50,8 @@ npm 包：[@zephyr.m/pocket-devtools](https://www.npmjs.com/package/@zephyr.m/po
 
 也可以写完整版本号地址来安装或更新固定版本：
 
-- jsDelivr：`https://cdn.jsdelivr.net/npm/@zephyr.m/pocket-devtools@1.1.2/dist/pocket-devtools.user.js`
-- unpkg：`https://unpkg.com/@zephyr.m/pocket-devtools@1.1.2/dist/pocket-devtools.user.js`
+- jsDelivr：`https://cdn.jsdelivr.net/npm/@zephyr.m/pocket-devtools@1.1.3/dist/pocket-devtools.user.js`
+- unpkg：`https://unpkg.com/@zephyr.m/pocket-devtools@1.1.3/dist/pocket-devtools.user.js`
 
 说明：`@latest`（或省略版本号）会解析到最新发布的版本，但 CDN 可能有短暂缓存延迟，刚发版后如果仍是旧版可稍等或临时使用固定版本号。npm 包只包含 `dist/pocket-devtools.user.js`、`README.md`、`LICENSE`、`CHANGELOG.md` 和 `package.json`，不含源码与测试。
 
@@ -212,7 +212,7 @@ npm run test:e2e     # 44 个端到端用例（Chromium 无头 + GM API 模拟�
 npm pack --dry-run   # 预览将发布到 npm 的文件（prepack 会自动构建）
 ```
 
-版本说明：正式发布使用纯 SemVer 版本号（如 `1.1.2`）。本地测试版本使用预发布后缀（如 `1.1.3-test.1`），不要使用 `+xxx` 构建元数据——npm 会忽略或拒绝 `+` 后缀，版本比较时也无法区分不同的 `+xxx`。
+版本说明：正式发布使用纯 SemVer 版本号（如 `1.1.3`）。本地测试版本使用预发布后缀（如 `1.1.4-test.1`），不要使用 `+xxx` 构建元数据——npm 会忽略或拒绝 `+` 后缀，版本比较时也无法区分不同的 `+xxx`。
 
 端到端测试覆盖：悬浮球默认贴边收起/点击展开/闲置自动收起/拖动保持展开/收起透明度与自动收起时间设置、遮罩/点选不误触页面、PC 端鼠标悬停预览元素（含切换目标与移出清除）、快捷复制条目（tag/完整标签/含子标签标记/id/name/class/data-*/aria-label 等与长值省略）、文本与 JSON 输出、剪贴板、面包屑、元素被移除的即时检测、抽屉高度拖拽与记忆（鼠标 + 触摸、上下限、展开/收起、低于最小高度即关闭且无吸附中间区）、面板顶部/底部停靠切换与顶部停靠时的反向拖拽、父级/子级/后代快捷导航（单选直达、多子级候选、深层后代树、面包屑自动滚到当前、桌面鼠标拖拽/滚轮横向平移、Shadow DOM 跨界、320px 窄屏不截断）、选择器回退（data-testid / 动态类名 / Tailwind 转义类名）、盒模型、设置切换、元素被移除提示、站点停用与菜单恢复、悬浮球拖拽、触摸滑动滚动与内部滚动容器、open/closed Shadow DOM、严格 CSP 下的 constructed stylesheet 与 Light DOM 降级。
 
