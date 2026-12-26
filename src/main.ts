@@ -89,6 +89,10 @@ class PocketDevToolsApp {
     this.picker = new Picker({
       root,
       hitTest: (x, y) => this.hitTest(x, y),
+      onHover: (el) => {
+        if (el) this.highlighter?.show(el);
+        else this.highlighter?.hide();
+      },
       onPick: (el) => this.onPick(el),
       onExit: () => this.exitPicking(),
     });

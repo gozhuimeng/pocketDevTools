@@ -256,6 +256,42 @@ async function basicFlow() {
     assert.equal(hint, '点击选择元素');
   });
 
+  await test('desktop hover previews the element under the mouse before clicking', async () => {
+    const button = await pageCenter(page, '#submit-btn');
+    await page.mouse.move(button.x, button.y);
+    await page.locator('.pt-hl.is-visible').waitFor({ state: 'visible' });
+    await page.waitForTimeout(60);
+    assert.ok(
+      (await page.locator('.pt-hl-label').textContent()).includes('button#submit-btn'),
+      'hover label names the hovered button',
+    );
+    let outline = await page.locator('.pt-hl-outline').boundingBox();
+    let rect = await page.evaluate(() => {
+      const r = document.getElementById('submit-btn').getBoundingClientRect();
+      return { x: r.x, y: r.y, width: r.width, height: r.height };
+    });
+    assert.ok(Math.abs(outline.x - rect.x) < 2 && Math.abs(outline.width - rect.width) < 2);
+    assert.ok(Math.abs(outline.y - rect.y) < 2 && Math.abs(outline.height - rect.height) < 2);
+
+    const heading = await pageCenter(page, '#card h2');
+    await page.mouse.move(heading.x, heading.y);
+    await page.waitForTimeout(80);
+    assert.ok(
+      (await page.locator('.pt-hl-label').textContent()).startsWith('h2'),
+      'hover preview follows the pointer to another element',
+    );
+    outline = await page.locator('.pt-hl-outline').boundingBox();
+    rect = await page.evaluate(() => {
+      const r = document.querySelector('#card h2').getBoundingClientRect();
+      return { x: r.x, y: r.y, width: r.width, height: r.height };
+    });
+    assert.ok(Math.abs(outline.x - rect.x) < 2 && Math.abs(outline.width - rect.width) < 2);
+
+    // Leaving the overlay clears the preview.
+    await page.locator('.pt-overlay').dispatchEvent('pointerleave', { pointerType: 'mouse' });
+    await page.locator('.pt-hl.is-visible').waitFor({ state: 'hidden' });
+  });
+
   await test('picking a button highlights it and does not trigger the page', async () => {
     const { x, y } = await pageCenter(page, '#submit-btn');
     await page.mouse.click(x, y);
@@ -1064,6 +1100,7 @@ async function touchFlow() {
 
   await test('touch: tap FAB, drag scrolls the page, tap picks without page clicks', async () => {
     await tapFabTouch(page);
+    assert.equal(await page.locator('.pt-hl.is-visible').count(), 0, 'touch picking has no hover preview');
 
     const before = await page.evaluate(() => window.scrollY);
     await touchDrag(200, 560, 200, 380);

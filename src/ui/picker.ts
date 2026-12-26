@@ -5,6 +5,8 @@ export interface PickerDeps {
   root: ParentNode;
   /** Element at viewport coordinates, ignoring our own UI. */
   hitTest(x: number, y: number): Element | null;
+  /** Desktop mouse hover preview; null clears the preview. */
+  onHover(el: Element | null): void;
   onPick(el: Element): void;
   onExit(): void;
 }
@@ -76,6 +78,7 @@ export class Picker {
   private vx = 0;
   private vy = 0;
   private chain: Element[] = [];
+  private hoverEl: Element | null = null;
   private momentumRaf: number | null = null;
   private suppressClicksUntil = 0;
 
@@ -95,6 +98,7 @@ export class Picker {
     this.overlay.addEventListener('pointermove', this.onPointerMove);
     this.overlay.addEventListener('pointerup', this.onPointerUp);
     this.overlay.addEventListener('pointercancel', this.onPointerCancel);
+    this.overlay.addEventListener('pointerleave', this.onPointerLeave);
     this.overlay.addEventListener('wheel', this.onWheel, { passive: false });
     this.overlay.addEventListener('contextmenu', (e) => e.preventDefault());
     // Guard against native scrolling on older WebViews without touch-action.
@@ -129,6 +133,16 @@ export class Picker {
     return this.active;
   }
 
+  private setHover(el: Element | null): void {
+    if (el === this.hoverEl) return;
+    this.hoverEl = el;
+    this.deps.onHover(el);
+  }
+
+  private updateHoverAt(x: number, y: number): void {
+    this.setHover(this.hitTestAt(x, y));
+  }
+
   enter(): void {
     if (this.active) return;
     this.active = true;
@@ -136,6 +150,7 @@ export class Picker {
     this.pointerId = null;
     this.mode = 'idle';
     this.chain = [];
+    this.hoverEl = null;
     const coarse =
       typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
     this.hintText.textContent = coarse ? '轻点选择元素' : '点击选择元素';
@@ -151,6 +166,7 @@ export class Picker {
     this.pointerId = null;
     this.mode = 'idle';
     this.chain = [];
+    this.setHover(null);
     this.overlay.classList.remove('is-active');
   }
 
@@ -222,13 +238,21 @@ export class Picker {
   };
 
   private onPointerMove = (e: PointerEvent): void => {
-    if (!this.active || this.pointerId !== e.pointerId) return;
+    if (!this.active) return;
+    if (this.pointerId === null) {
+      // Mouse hover preview: show what a click would select. Touch/pen
+      // pointers are ignored so mobile picking stays tap-to-select.
+      if (e.pointerType === 'mouse') this.updateHoverAt(e.clientX, e.clientY);
+      return;
+    }
+    if (this.pointerId !== e.pointerId) return;
     e.preventDefault();
     const x = e.clientX;
     const y = e.clientY;
     const now = performance.now();
     if (this.mode === 'pending' && Math.hypot(x - this.startX, y - this.startY) > 8) {
       this.mode = 'scroll';
+      this.setHover(null);
     }
     if (this.mode === 'scroll') {
       const dx = this.lastX - x;
@@ -280,6 +304,11 @@ export class Picker {
     this.cancelMomentum();
   };
 
+  private onPointerLeave = (e: PointerEvent): void => {
+    if (!this.active || e.pointerType !== 'mouse' || this.pointerId !== null) return;
+    this.setHover(null);
+  };
+
   private onWheel = (e: WheelEvent): void => {
     if (!this.active) return;
     e.preventDefault();
@@ -289,6 +318,8 @@ export class Picker {
     const hit = this.hitTestAt(e.clientX, e.clientY);
     const chain = getScrollChain(hit);
     applyScroll(chain, dx, dy);
+    // Wheel scrolling can move a different element under the stationary cursor.
+    if (this.pointerId === null) this.updateHoverAt(e.clientX, e.clientY);
   };
 
   destroy(): void {
